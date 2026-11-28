@@ -2,7 +2,7 @@
   <div class="wb-view">
     <div class="wb-view-head">
       <h2 class="wb-view-title">工具导入</h2>
-      <span class="wb-view-note">从网关当前开放模型清单，一键写入 WorkBuddy / Qoder 客户端</span>
+      <span class="wb-view-note">从网关当前开放模型清单，一键写入 WorkBuddy / CodeBuddy / Qoder 客户端</span>
     </div>
 
     <div class="wb-card">
@@ -26,7 +26,7 @@
           :key="t.id"
           class="iv-target"
           :class="{ 'iv-target-active': selected === t.id }"
-          @click="selected = t.id"
+          @click="selectTarget(t.id)"
         >
           <span class="iv-target-title">{{ t.label }}</span>
           <span class="iv-target-meta">{{ t.kind === 'workbuddy' ? 'models.json' : 'settings.json' }} · {{ t.description }}</span>
@@ -36,8 +36,26 @@
       </div>
       <div v-if="!targets.length" class="wb-view-note">目标工具列表加载中或不可用。</div>
 
+      <div v-if="isQoder" class="iv-contexts">
+        <div class="iv-context-title">
+          Qoder 上下文长度
+          <span class="wb-view-note">默认 1M，可同时选择多个档位</span>
+        </div>
+        <div class="iv-context-options">
+          <label v-for="option in contextWindowOptions" :key="option.value" class="iv-context-option">
+            <input v-model="contextWindows" type="checkbox" :value="option.value" />
+            {{ option.label }}
+          </label>
+          <button class="wb-btn" type="button" :disabled="allContextWindowsSelected" @click="selectAllContextWindows">
+            {{ allContextWindowsSelected ? '已全选' : '全选' }}
+          </button>
+        </div>
+        <p class="iv-line">每个模型会按所选档位生成独立配置，模型 ID 保持不变。</p>
+        <p v-if="!contextWindows.length" class="iv-line iv-warn">请至少选择一个上下文长度。</p>
+      </div>
+
       <div class="iv-actions">
-        <button class="wb-btn wb-btn-primary" :disabled="!selected || running" @click="runImport">
+        <button class="wb-btn wb-btn-primary" :disabled="importDisabled" @click="runImport">
           {{ running ? '导入中…' : '一键导入' }}
         </button>
         <span v-if="result" class="iv-result" :class="result.ok ? 'iv-ok' : 'iv-err'">
@@ -52,17 +70,36 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api } from '@/api/client'
-import type { ImportTargetsResponse, ImportRunResponse } from '@/api/types'
+import type { ImportTargetsResponse, ImportRunRequest, ImportRunResponse } from '@/api/types'
 import { usePanelStore } from '@/stores/panel'
 
 const panel = usePanelStore()
+const contextWindowOptions = [
+  { label: '200K', value: 200_000 },
+  { label: '400K', value: 400_000 },
+  { label: '1M', value: 1_000_000 },
+]
 const targets = ref<ImportTargetsResponse['targets']>([])
 const baseUrl = ref('')
 const selected = ref('')
+const contextWindows = ref<number[]>([1_000_000])
 const running = ref(false)
 const result = ref<ImportRunResponse | null>(null)
 
-const targetLabel = computed(() => targets.value.find((t) => t.id === selected.value)?.label || selected.value)
+const selectedTarget = computed(() => targets.value.find((t) => t.id === selected.value))
+const targetLabel = computed(() => selectedTarget.value?.label || selected.value)
+const isQoder = computed(() => selectedTarget.value?.kind === 'qoder')
+const allContextWindowsSelected = computed(() => contextWindows.value.length === contextWindowOptions.length)
+const importDisabled = computed(() => !selected.value || running.value || (isQoder.value && !contextWindows.value.length))
+
+function selectTarget(id: string): void {
+  selected.value = id
+  result.value = null
+}
+
+function selectAllContextWindows(): void {
+  contextWindows.value = contextWindowOptions.map((option) => option.value)
+}
 
 onMounted(async () => {
   panel.beginLoad()
@@ -79,13 +116,15 @@ onMounted(async () => {
 })
 
 async function runImport(): Promise<void> {
-  if (!selected.value || running.value) return
+  if (importDisabled.value) return
   running.value = true
   result.value = null
   try {
+    const payload: ImportRunRequest = { target: selected.value }
+    if (isQoder.value) payload.context_windows = [...contextWindows.value]
     const r = await api<ImportRunResponse>('import/run', {
       method: 'POST',
-      body: JSON.stringify({ target: selected.value }),
+      body: JSON.stringify(payload),
     })
     result.value = r
     if (!r.ok) panel.setError(r.error || '导入失败')
@@ -111,6 +150,10 @@ code { font-family: ui-monospace, monospace; color: var(--accent); }
 .iv-target-meta, .iv-target-path { font-size: 11.5px; color: var(--ink-3); }
 .iv-target-path { font-family: ui-monospace, monospace; word-break: break-all; }
 .iv-target-detect { font-size: 11.5px; margin-top: 2px; }
+.iv-contexts { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.iv-context-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.iv-context-options { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin: 10px 0 8px; }
+.iv-context-option { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .iv-ok { color: #2e9e5b; }
 .iv-muted { color: var(--ink-3); }
 .iv-err, .iv-restart { color: var(--err, #c0392b); }

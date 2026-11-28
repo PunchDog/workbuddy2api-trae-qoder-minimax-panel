@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -13,7 +14,7 @@ func TestStaleBySource(t *testing.T) {
 		url, name string
 		want      bool
 	}{
-		{base, "some-name", true},                 // 同端点
+		{base, "some-name", true},                    // 同端点
 		{"http://other/v1", "wb2a:cn:glm-5.2", true}, // 本来源前缀残留
 		{"http://other/v1", "other:glm-5.2", false},  // 其他来源保留
 	}
@@ -80,6 +81,35 @@ func TestWriteWorkBuddyEntries(t *testing.T) {
 	}
 }
 
+func TestNormalizeQoderContextWindows(t *testing.T) {
+	ptr := func(values ...int) *[]int {
+		selected := values
+		return &selected
+	}
+	cases := []struct {
+		name     string
+		selected *[]int
+		want     []int
+		wantErr  bool
+	}{
+		{name: "default 1M", want: []int{1_000_000}},
+		{name: "empty", selected: ptr(), wantErr: true},
+		{name: "dedupe and sort", selected: ptr(1_000_000, 200_000, 400_000, 200_000), want: []int{200_000, 400_000, 1_000_000}},
+		{name: "unsupported", selected: ptr(300_000), wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := normalizeQoderContextWindows(tc.selected)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("error=%v wantErr=%v", err, tc.wantErr)
+			}
+			if !tc.wantErr && !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("windows=%v want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestWriteQoderProvider 验证 Qoder providers 段写入格式与清理。
 func TestWriteQoderProvider(t *testing.T) {
 	dir := t.TempDir()
@@ -98,8 +128,8 @@ func TestWriteQoderProvider(t *testing.T) {
 	}
 	tt := importTarget{ID: "qodercn", Kind: "qoder", ConfigPath: path}
 	p := &Panel{}
-	res := p.writeQoder(tt, []string{"trae:model-x"}, "http://127.0.0.1:7863/v1", "test_key")
-	if !res.OK || res.RemovedOld != 1 || res.Added != 1 {
+	res := p.writeQoder(tt, []string{"trae:model-x"}, "http://127.0.0.1:7863/v1", "test_key", []int{200_000, 400_000, 1_000_000})
+	if !res.OK || res.RemovedOld != 1 || res.Added != 3 || res.Total != 3 {
 		t.Fatalf("result: %+v", res)
 	}
 	var settings map[string]any
@@ -116,10 +146,23 @@ func TestWriteQoderProvider(t *testing.T) {
 		if pm["type"] != "openai-compatible" || pm["baseUrl"] != "http://127.0.0.1:7863/v1" {
 			t.Errorf("provider mismatch: %+v", pm)
 		}
+		if pm["model"] != "trae:model-x" {
+			t.Errorf("provider model=%v", pm["model"])
+		}
 		models := pm["models"].([]any)
-		first := models[0].(map[string]any)
-		if first["displayName"] != "wb2a:trae:model-x" {
-			t.Errorf("displayName=%v", first["displayName"])
+		if len(models) != 3 {
+			t.Fatalf("want 3 context variants, got %d", len(models))
+		}
+		wantWindows := []int{200_000, 400_000, 1_000_000}
+		wantLabels := []string{"200K", "400K", "1M"}
+		for i, window := range wantWindows {
+			model := models[i].(map[string]any)
+			if model["model"] != "trae:model-x" || model["contextWindow"] != float64(window) {
+				t.Errorf("model variant %d mismatch: %+v", i, model)
+			}
+			if want := "wb2a:trae:model-x (" + wantLabels[i] + ")"; model["displayName"] != want {
+				t.Errorf("displayName=%v want %s", model["displayName"], want)
+			}
 		}
 	}
 }

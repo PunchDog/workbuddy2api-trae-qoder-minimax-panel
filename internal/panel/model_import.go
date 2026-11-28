@@ -1,8 +1,8 @@
-// model_import.go 订阅导入：把网关当前 /v1/models 开放清单写入四类客户端工具配置。
+// model_import.go 订阅导入：把网关当前 /v1/models 开放清单写入客户端工具配置。
 //
-// 四工具 = qoder（国际版 ~/.qoder）/ qodercn（国内版 ~/.qoder-cn）/ workbuddy（~/.workbuddy）
-// / workbuddyai（~/.workbuddy-ai）。qoder 系写 settings.json 的 providers 段，
-// workbuddy 系写顶层数组 models.json。规则沿用 token-plan-import skill：
+// qoder（国际版 ~/.qoder）/ qodercn（国内版 ~/.qoder-cn）/ workbuddy（~/.workbuddy）
+// / workbuddyai（~/.workbuddy-ai）/ codebuddy（~/.codebuddy）。qoder 系写 settings.json 的 providers 段，
+// WorkBuddy 与 CodeBuddy 写顶层数组 models.json。规则沿用 token-plan-import skill：
 // 同来源旧条目先清理、显示名加 wb2a: 前缀、思考模式默认 high、写前 .bak 备份、失败回滚。
 // 写入用户目录配置属敏感操作：仅本机面板鉴权后可调，密钥不明文回显到日志。
 package panel
@@ -23,12 +23,43 @@ import (
 // wb2a 来源显示名前缀：清理规则与之一致即可，改前缀须同步 staleBySource。
 const wb2aSourcePrefix = "wb2a"
 
+const defaultQoderContextWindow = 1_000_000
+
+var qoderContextWindowLabels = map[int]string{
+	200_000:   "200K",
+	400_000:   "400K",
+	1_000_000: "1M",
+}
+
+func normalizeQoderContextWindows(selected *[]int) ([]int, error) {
+	if selected == nil {
+		return []int{defaultQoderContextWindow}, nil
+	}
+	if len(*selected) == 0 {
+		return nil, fmt.Errorf("context_windows 至少选择一档")
+	}
+	seen := make(map[int]bool, len(*selected))
+	for _, window := range *selected {
+		if _, ok := qoderContextWindowLabels[window]; !ok {
+			return nil, fmt.Errorf("不支持的上下文长度: %d", window)
+		}
+		seen[window] = true
+	}
+	windows := make([]int, 0, len(seen))
+	for _, window := range []int{200_000, 400_000, 1_000_000} {
+		if seen[window] {
+			windows = append(windows, window)
+		}
+	}
+	return windows, nil
+}
+
 // importReasoning 高思考配置：与 token-plan-import skill 的 REASONING_HIGH 对齐。
 var importReasoning = map[string]any{
-	"effort":           "high",
-	"defaultEffort":    "high",
-	"supportedEfforts": []string{"high", "low"},
-	"summary":          "auto",
+	"effort":             "high",
+	"defaultEffort":      "high",
+	"supportedEfforts":   []string{"high", "low"},
+	"summary":            "auto",
 	"canDisableThinking": false,
 }
 
@@ -42,7 +73,7 @@ type importTarget struct {
 	Description string `json:"description"`
 }
 
-// resolveTargets 计算四工具的配置路径与检测状态（文件/目录是否存在）。
+// resolveTargets 计算工具的配置路径与检测状态（文件/目录是否存在）。
 func (p *Panel) resolveTargets() []importTarget {
 	home, _ := os.UserHomeDir()
 	defs := []struct {
@@ -51,6 +82,7 @@ func (p *Panel) resolveTargets() []importTarget {
 	}{
 		{"workbuddy", "WorkBuddy 国内版", ".workbuddy", "workbuddy", "顶层数组 models.json", false},
 		{"workbuddyai", "WorkBuddy 国际版", ".workbuddy-ai", "workbuddy", "顶层数组 models.json", false},
+		{"codebuddy", "CodeBuddy", ".codebuddy", "workbuddy", "顶层数组 models.json", false},
 		{"qodercn", "Qoder 国内版", ".qoder-cn", "qoder", "settings.json providers 段", true},
 		{"qoder", "Qoder 国际版", ".qoder", "qoder", "settings.json providers 段", true},
 	}
@@ -72,7 +104,7 @@ func (p *Panel) resolveTargets() []importTarget {
 	return out
 }
 
-// importTargets GET：四工具列表与当前检测状态。
+// importTargets GET：工具列表与当前检测状态。
 func (p *Panel) importTargets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "targets": p.resolveTargets(),
@@ -106,7 +138,8 @@ func (p *Panel) importRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Target string `json:"target"`
+		Target         string `json:"target"`
+		ContextWindows *[]int `json:"context_windows"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
@@ -139,6 +172,16 @@ func (p *Panel) importRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var contextWindows []int
+	if tt.Kind == "qoder" {
+		var err error
+		contextWindows, err = normalizeQoderContextWindows(body.ContextWindows)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
 	ids := p.cfg.V1ModelIDs()
 	base := p.gatewayBaseURL()
 	start := time.Now()
@@ -146,7 +189,7 @@ func (p *Panel) importRun(w http.ResponseWriter, r *http.Request) {
 	if tt.Kind == "workbuddy" {
 		res = p.writeWorkBuddy(*tt, ids, base, apiKey)
 	} else {
-		res = p.writeQoder(*tt, ids, base, apiKey)
+		res = p.writeQoder(*tt, ids, base, apiKey, contextWindows)
 	}
 	res.RestartHint = true
 	res.ConfigPath = tt.ConfigPath
@@ -214,7 +257,7 @@ func (p *Panel) writeWorkBuddy(t importTarget, ids []string, base, apiKey string
 }
 
 // writeQoder 写 Qoder 系 settings.json（providers 段新增 openai-compatible provider）。
-func (p *Panel) writeQoder(t importTarget, ids []string, base, apiKey string) importRunResult {
+func (p *Panel) writeQoder(t importTarget, ids []string, base, apiKey string, contextWindows []int) importRunResult {
 	res := importRunResult{OK: true}
 	path := t.ConfigPath
 	settings := map[string]any{}
@@ -255,22 +298,24 @@ func (p *Panel) writeQoder(t importTarget, ids []string, base, apiKey string) im
 		}
 	}
 
-	modelEntries := make([]map[string]any, 0, len(ids))
+	modelEntries := make([]map[string]any, 0, len(ids)*len(contextWindows))
 	for _, id := range ids {
-		modelEntries = append(modelEntries, map[string]any{
-			"capabilities": map[string]any{
-				"thinking": map[string]any{
-					"modes":                []string{"enabled"},
-					"supportedEffortLevels": []string{"high", "low"},
-					"supportsEffort":       true,
+		for _, window := range contextWindows {
+			modelEntries = append(modelEntries, map[string]any{
+				"capabilities": map[string]any{
+					"thinking": map[string]any{
+						"modes":                 []string{"enabled"},
+						"supportedEffortLevels": []string{"high", "low"},
+						"supportsEffort":        true,
+					},
+					"vision": false,
 				},
-				"vision": false,
-			},
-			"contextWindow": 200000,
-			"displayName":   wb2aSourcePrefix + ":" + id,
-			"maxOutputTokens": 8192,
-			"model":         id,
-		})
+				"contextWindow":   window,
+				"displayName":     wb2aSourcePrefix + ":" + id + " (" + qoderContextWindowLabels[window] + ")",
+				"maxOutputTokens": 8192,
+				"model":           id,
+			})
+		}
 	}
 	provider := map[string]any{
 		"apiKey":   apiKey,

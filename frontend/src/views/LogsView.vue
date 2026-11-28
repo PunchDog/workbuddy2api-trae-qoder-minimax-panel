@@ -2,7 +2,7 @@
   <div class="wb-view">
     <div class="wb-view-head">
       <h2 class="wb-view-title">运行日志</h2>
-      <span class="wb-view-note">请求记录 · 系统日志 · 归档数据源切换</span>
+      <span class="wb-view-note">请求记录 · 系统日志 · 归档数据源切换 · 每 5 秒自动刷新</span>
       <span class="wb-titlebar-spacer" />
       <TButton size="small" variant="outline" :loading="loading" @click="load">刷新</TButton>
     </div>
@@ -98,7 +98,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { Button as TButton, Input as TInput } from 'tdesign-vue-next'
 import { api } from '@/api/client'
 import type { LogsResponse, RequestLogsResponse, RequestMetricsResponse } from '@/api/types'
@@ -122,6 +122,8 @@ import { defaultTrangeState, trangeQuery, type TrangeState } from '@/utils/timeR
 /** 运行日志：KPI + 时间范围/条数/结果筛选 + 记录表（含 IP/UA 来源）+ 系统日志通道。 */
 const panel = usePanelStore()
 const loading = ref(false)
+const LOGS_REFRESH_MS = 5_000
+let refreshTimer: number | undefined
 const limit = ref(100)
 const search = ref('')
 const filter = reactive<RequestFilter>({ q: '', outcome: '' })
@@ -208,7 +210,13 @@ function errText(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason)
 }
 
+function refreshLogs(): void {
+  if (loading.value || document.visibilityState !== 'visible') return
+  void load()
+}
+
 async function load(): Promise<void> {
+  if (loading.value) return
   loading.value = true
   panel.beginLoad()
   try {
@@ -257,6 +265,13 @@ onMounted(() => {
   to.value = ''
   void st
   void load()
+  refreshTimer = window.setInterval(refreshLogs, LOGS_REFRESH_MS)
+  document.addEventListener('visibilitychange', refreshLogs)
+})
+
+onUnmounted(() => {
+  if (refreshTimer !== undefined) window.clearInterval(refreshTimer)
+  document.removeEventListener('visibilitychange', refreshLogs)
 })
 </script>
 
