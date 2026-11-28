@@ -1,8 +1,8 @@
-//go:build windows
+//go:build windows || linux
 
 // Command app 是「单文件分发包」的唯一入口。
 //
-// 一个 exe 同时承担两种角色，靠 --server 参数区分：
+// 一个可执行文件同时承担两种角色，靠 --server 参数区分：
 //   - 双击启动（无参数）：启动器 + 桌面壳 —— 检查 7863 端口，未运行就以 --server
 //     拉起自己，等端口就绪后打开 Wails WebView 窗口加载同源 /panel/；已在运行
 //     则直接开窗。关窗只隐藏到托盘，网关独立进程不受影响。
@@ -23,16 +23,19 @@
 //	--stop    停止正在运行的服务（读 data/server.pid，兜底按端口找 PID）
 //	--server  内部使用，前台运行服务本体
 //
-// 编译：
+// Windows 桌面构建：
 //
-//	go build -trimpath -ldflags "-s -w -H=windowsgui" -o WorkBuddy2API.exe ./cmd/app
+//	go build -trimpath -tags production,desktop -ldflags "-s -w -H=windowsgui" -o WorkBuddy2API.exe ./cmd/app
 //
-// 桌面壳实现在 desktop.go（windows && !server）；-tags server 时退化为错误提示。
+// Linux 桌面构建（CGO_ENABLED=1）：
+//
+//	go build -trimpath -tags production,desktop -ldflags "-s -w" -o WorkBuddy2API ./cmd/app
+//
+// 桌面壳实现在 desktop.go（windows/linux、desktop tag 且非 server）；其他构建退化为错误提示。
 package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -40,40 +43,28 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
-	"unsafe"
 
 	"github.com/linguo2625469/workbuddy2api-panel/internal/appdir"
 	"github.com/linguo2625469/workbuddy2api-panel/internal/appserver"
 )
 
+type messageIcon int
+
 const (
-	defaultAddr    = "127.0.0.1:7863"
-	createNoWindow = 0x08000000 // CREATE_NO_WINDOW：子进程不弹黑窗口
-	mbIconError    = 0x10
-	mbIconInfo     = 0x40
-	appTitle       = "WorkBuddy2API"
+	messageError messageIcon = iota
+	messageInfo
+)
+
+const (
+	defaultAddr = "127.0.0.1:7863"
+	appTitle    = "WorkBuddy2API"
 	// configFile 是配置文件路径：始终写成相对路径 ./config.json。
 	// 启动时 cwd 已被 Chdir 到 exe 目录，故实际读取的是 exe 旁的那一份；
 	// 启动器、服务本体、--stop 共用这一个值，避免各自按 exe 目录另算一遍。
 	// 显式 -config（如 Docker 的 /app/config.json）仍由 appserver.Run 的 flag 优先处理。
 	configFile = "config.json"
 )
-
-var (
-	user32  = syscall.NewLazyDLL("user32.dll")
-	procBox = user32.NewProc("MessageBoxW")
-)
-
-func messageBox(text string, flags uintptr) {
-	t, err1 := syscall.UTF16PtrFromString(text)
-	c, err2 := syscall.UTF16PtrFromString(appTitle)
-	if err1 != nil || err2 != nil {
-		return
-	}
-	procBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), flags)
-}
 
 // listenAddrFromConfig 从 config.json 读 listen（如 "127.0.0.1:7863" / ":7863"）。
 //
@@ -137,14 +128,6 @@ func portReady(addr string) bool {
 	return true
 }
 
-// runHidden 跑一个不弹窗的辅助命令，返回标准输出。
-func runHidden(name string, args ...string) string {
-	cmd := exec.Command(name, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
-	out, _ := cmd.Output()
-	return string(out)
-}
-
 func main() {
 	args := os.Args[1:]
 
@@ -184,7 +167,7 @@ func launch() {
 	cfgPath := configFile
 	if _, err := os.Stat(cfgPath); err != nil {
 		if werr := appserver.WriteDistDefault(cfgPath); werr != nil {
-			messageBox("无法创建配置文件：\n"+werr.Error()+"\n\n请把本程序放到有写入权限的目录（例如桌面或 D 盘新建文件夹）后重试。", mbIconError)
+			messageBox("无法创建配置文件：\n"+werr.Error()+"\n\n请把本程序放到有写入权限的目录（例如桌面或 D 盘新建文件夹）后重试。", messageError)
 			return
 		}
 	}
@@ -193,23 +176,23 @@ func launch() {
 	if !portReady(addr) {
 		self, err := os.Executable()
 		if err != nil {
-			messageBox("无法定位自身路径："+err.Error(), mbIconError)
+			messageBox("无法定位自身路径："+err.Error(), messageError)
 			return
 		}
-		// kill-on-close Job：启动器无论正常退出、崩溃还是被强杀，内核都会
-		// 回收加入该 Job 的 --server 子进程，避免任务管理器残留。
+		// Windows 使用 kill-on-close Job，Linux 使用 PDEATHSIG：启动器异常
+		// 退出时回收 --server 子进程，避免后台残留。
 		setupKillOnCloseJob()
 		// 不设 cmd.Dir：父进程已 Chdir 到 exe 目录，子进程继承该 cwd，
 		// 与启动器读同一份 ./config.json、写同一份 data/。
 		cmd := exec.Command(self, "--server", "-config", configFile)
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+		prepareGatewayCommand(cmd)
 		if logFile, openErr := os.OpenFile(filepath.Join("data", "server.log"),
 			os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); openErr == nil {
 			cmd.Stdout = logFile
 			cmd.Stderr = logFile
 		}
 		if startErr := cmd.Start(); startErr != nil {
-			messageBox("启动服务失败：\n"+startErr.Error(), mbIconError)
+			messageBox("启动服务失败：\n"+startErr.Error(), messageError)
 			return
 		}
 		// 记下 PID，--stop 时用它精确结束（避免误杀别的进程）。
@@ -229,7 +212,7 @@ func launch() {
 	}
 
 	if !portReady(addr) {
-		messageBox("服务启动超时，端口 "+addr+" 仍未就绪。\n\n请查看 exe 同目录 data\\server.log 排查。", mbIconError)
+		messageBox("服务启动超时，端口 "+addr+" 仍未就绪。\n\n请查看程序同目录 data/server.log 排查。", messageError)
 		return
 	}
 
@@ -238,7 +221,7 @@ func launch() {
 	// 面板门禁：URL 携带 token；浏览器没有配置里的令牌（也无 Cookie）直接 403。
 	panelURL := "http://" + addr + "/panel/?token=" + url.QueryEscape(panelTokenFromConfig(configFile))
 	if err := startDesktop(panelURL, stopServer, appTitle); err != nil {
-		messageBox("桌面面板启动失败：\n"+err.Error(), mbIconError)
+		messageBox("桌面面板启动失败：\n"+err.Error(), messageError)
 	}
 }
 
@@ -249,9 +232,9 @@ var spawnedGateway bool
 // stopServer 停止服务并弹窗反馈（--stop 与托盘「停止网关」使用）。
 func stopServer() {
 	if stopServerQuiet() {
-		messageBox("已停止服务。\n\n下次需要时再双击本程序即可。", mbIconInfo)
+		messageBox("已停止服务。\n\n下次需要时再启动本程序即可。", messageInfo)
 	} else {
-		messageBox("没有找到正在运行的服务（可能已经停止）。", mbIconInfo)
+		messageBox("没有找到正在运行的服务（可能已经停止）。", messageInfo)
 	}
 }
 
@@ -263,32 +246,16 @@ func stopServerQuiet() bool {
 	killed := false
 	if raw, err := os.ReadFile(pidFile); err == nil {
 		if pid, perr := strconv.Atoi(strings.TrimSpace(string(raw))); perr == nil && pid > 0 {
-			runHidden("taskkill", "/PID", strconv.Itoa(pid), "/T", "/F")
-			killed = true
+			killed = stopGatewayPID(pid)
 		}
 	}
 	if !killed {
-		// 兜底：netstat 找到监听该端口的 PID（端口跟配置走，不写死）
+		// 兜底：按配置端口找监听 PID（平台实现负责避免误杀无关进程）。
 		_, port, _ := net.SplitHostPort(dialAddr(listenAddrFromConfig(configFile)))
-		out := runHidden("netstat", "-ano", "-p", "TCP")
-		for _, line := range strings.Split(out, "\n") {
-			if port == "" || !strings.Contains(line, ":"+port) || !strings.Contains(line, "LISTENING") {
-				continue
-			}
-			fields := strings.Fields(line)
-			if len(fields) == 0 {
-				continue
-			}
-			last := fields[len(fields)-1]
-			if pid, perr := strconv.Atoi(last); perr == nil && pid > 0 {
-				runHidden("taskkill", "/PID", strconv.Itoa(pid), "/T", "/F")
-				killed = true
-			}
+		if pid, ok := gatewayPIDForPort(port); ok {
+			killed = stopGatewayPID(pid)
 		}
 	}
 	_ = os.Remove(pidFile)
 	return killed
 }
-
-// 保留 fmt 引用：调试时可临时改成 fmt.Println，避免误删导入。
-var _ = fmt.Sprintf

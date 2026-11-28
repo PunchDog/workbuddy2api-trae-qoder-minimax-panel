@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows || linux
 
 package main
 
@@ -56,8 +56,12 @@ func TestConfigReadsExeDirProbe(t *testing.T) {
 	mustMkdir(t, exeDir)
 	mustMkdir(t, cwdDir)
 
-	// 布局模拟 start-panel.bat：exe 在 dist/，进程 cwd 在「项目根」。
-	exe := filepath.Join(exeDir, "WorkBuddy2API.exe")
+	// 布局模拟分发目录：程序在 dist/、进程 cwd 在「项目根」。
+	exeName := "WorkBuddy2API.exe"
+	if runtime.GOOS == "linux" {
+		exeName = "WorkBuddy2API"
+	}
+	exe := filepath.Join(exeDir, exeName)
 	writeProbeConfig(t, filepath.Join(exeDir, configFile), listenExe)
 	writeProbeConfig(t, filepath.Join(cwdDir, configFile), listenCwd)
 	absCfg := filepath.Join(cwdDir, "absolute-config.json")
@@ -68,7 +72,7 @@ func TestConfigReadsExeDirProbe(t *testing.T) {
 	build.Dir = repoRoot
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("构建真实 cmd/app exe 失败: %v\n%s", err, out)
+		t.Fatalf("构建真实 cmd/app 程序失败: %v\n%s", err, out)
 	}
 
 	for _, addr := range []string{listenExe, listenCwd, listenAbs} {
@@ -98,7 +102,7 @@ func runServerScenario(t *testing.T, exe, cwd string, args []string, want string
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	if err := cmd.Start(); err != nil {
-		t.Fatalf("启动探针 exe 失败（args=%v）: %v", args, err)
+		t.Fatalf("启动探针程序失败（args=%v）: %v", args, err)
 	}
 	stopped := false
 	stop := func() {
@@ -129,7 +133,7 @@ func runServerScenario(t *testing.T, exe, cwd string, args []string, want string
 		args, cwd, want, wantReady, notWant, unexpected, log)
 
 	if !wantReady {
-		t.Fatalf("期望监听 %s 未就绪（exe=%s, cwd=%s，说明读错了 config）。日志:\n%s", want, exe, cwd, log)
+		t.Fatalf("期望监听 %s 未就绪（program=%s, cwd=%s，说明读错了 config）。日志:\n%s", want, exe, cwd, log)
 	}
 	if len(unexpected) > 0 {
 		t.Fatalf("这些地址不应被监听：%v。日志:\n%s", unexpected, log)

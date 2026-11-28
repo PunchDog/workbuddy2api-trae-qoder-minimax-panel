@@ -291,24 +291,41 @@ flowchart LR
 
 ### 环境要求
 
-- **Windows 桌面单文件**（推荐，Wails 面板）或 **Windows / macOS / Linux 单文件网关**
+- **Windows / Linux 桌面单文件**（Wails 面板）或 **Windows / macOS / Linux 单文件网关**
 - 一个或多个已注册的 CodeBuddy 账号，用于 OAuth 登录
-- 宿主机 Go ≥ 1.22（仅从源码构建时需要）
+- 源码构建桌面端需要 Go ≥ 1.26、Node/npm；Linux 还需要 GTK4 与 WebKitGTK 6.0
 
-### 方式一：Windows 单文件运行
+### 方式一：桌面单文件运行
+
+#### Windows
 
 ```powershell
 # 1) 下载 Release 或本地构建桌面 exe
-task build:desktop
-# 或
-go build -trimpath -tags production -ldflags="-s -w -H=windowsgui" -o dist\WorkBuddy2API.exe ./cmd/app
+wails3 task build:desktop
+# 或（需先执行 npm --prefix frontend run build）
+go build -trimpath -tags production,desktop -ldflags "-s -w -H=windowsgui" -o dist\WorkBuddy2API.exe ./cmd/app
 
 # 2) 双击 dist\WorkBuddy2API.exe：启动网关并打开 Wails 面板
 ```
 
-exe 为**单文件自包含**（前端资源已 embed 进二进制），拷到任意 Windows 机器即可运行，只需保证 `auths/`（凭证）与 `data/`（状态）目录可写。
+Windows EXE 的前端资源已 embed 进二进制；目标机器需要 WebView2 Runtime（Windows 10/11 通常已内置）。
 
-面板只在 Wails 窗口显示；页面入口有门禁令牌（默认 `123789abc`，可在 config.json 的 `panel.access_token` 覆盖），浏览器直接访问 `/panel/` 会被拒绝。
+#### Linux
+
+Debian / Deepin / Ubuntu 系列安装构建依赖：
+
+```bash
+sudo apt install gcc pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+npm --prefix frontend ci
+wails3 build
+./dist/WorkBuddy2API
+```
+
+其他发行版可运行 `wails3 doctor` 查看对应依赖。Linux 产物前端资源同样已 embed，但会动态链接系统 GTK4 / WebKitGTK 6.0，目标机器必须安装对应运行时。
+
+桌面程序、`auths/`、`data/` 与 `config.json` 按程序所在目录解析，因此请把 `WorkBuddy2API` 放在可写目录（例如 `~/WorkBuddy2API/`），不要直接放进只读的系统目录。`--stop` 可停止网关；关窗默认隐藏到托盘。
+
+两种桌面系统的面板都只在 Wails 窗口显示；页面入口有门禁令牌（默认 `123789abc`，可在 `config.json` 的 `panel.access_token` 覆盖），浏览器直接访问 `/panel/` 会被拒绝。
 
 ### 方式二：源码运行（开发调试）
 
