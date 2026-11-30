@@ -5,7 +5,7 @@
 //	WorkBuddy：copilot.tencent.com，设备码，面板轮询 auth/token，落 auths/workbuddy-<uid>.json
 //	Trae     ：www.trae.cn，授权码 + 本地回调，落 <Trae 数据目录>/data/checkin_accounts.json
 //
-// 口径对齐 Trae Work 助手历史实现（git f137df1，常量与请求体逐字一致）。
+// 口径对齐 Trae Work 助手 src-tauri/src/commands/oauth.rs（常量与请求体逐字一致）。
 //
 // ⚠️ 关键：Trae 官网授权页在「认证中，正在验证身份」阶段会**探测本地
 // 127.0.0.1:17388 是否有客户端在监听**，确认在线后才完成授权并回调

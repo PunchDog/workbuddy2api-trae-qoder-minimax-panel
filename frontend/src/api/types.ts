@@ -193,20 +193,10 @@ export interface ImportTarget {
   detected: boolean
   description: string
 }
-export interface ImportPlatform {
-  id: string
-  label: string
-}
 export interface ImportTargetsResponse {
   ok: boolean
   targets: ImportTarget[]
-  platforms: ImportPlatform[]
   base_url: string
-}
-/** POST /panel/api/import/run；platforms 省略或为空时后端按全选处理。 */
-export interface ImportRunRequest {
-  target: string
-  platforms?: string[]
 }
 /** POST /panel/api/import/run */
 export interface ImportRunRequest {

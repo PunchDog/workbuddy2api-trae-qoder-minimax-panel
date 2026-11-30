@@ -1,8 +1,8 @@
-// model_import.go 订阅导入：把网关当前 /v1/models 开放清单写入四类客户端工具配置。
+// model_import.go 订阅导入：把网关当前 /v1/models 开放清单写入客户端工具配置。
 //
-// 四工具 = qoder（国际版 ~/.qoder）/ qodercn（国内版 ~/.qoder-cn）/ workbuddy（~/.workbuddy）
-// / workbuddyai（~/.workbuddy-ai）。qoder 系写 settings.json 的 providers 段，
-// workbuddy 系写顶层数组 models.json。规则沿用 token-plan-import skill：
+// qoder（国际版 ~/.qoder）/ qodercn（国内版 ~/.qoder-cn）/ workbuddy（~/.workbuddy）
+// / workbuddyai（~/.workbuddy-ai）/ codebuddy（~/.codebuddy）。qoder 系写 settings.json 的 providers 段，
+// WorkBuddy 与 CodeBuddy 写顶层数组 models.json。规则沿用 token-plan-import skill：
 // 同来源旧条目先清理、显示名加 wb2a: 前缀、思考模式默认 high、写前 .bak 备份、失败回滚。
 // 写入用户目录配置属敏感操作：仅本机面板鉴权后可调，密钥不明文回显到日志。
 package panel
@@ -23,6 +23,37 @@ import (
 // wb2a 来源显示名前缀：清理规则与之一致即可，改前缀须同步 staleBySource。
 const wb2aSourcePrefix = "wb2a"
 
+const defaultQoderContextWindow = 1_000_000
+
+var qoderContextWindowLabels = map[int]string{
+	200_000:   "200K",
+	400_000:   "400K",
+	1_000_000: "1M",
+}
+
+func normalizeQoderContextWindows(selected *[]int) ([]int, error) {
+	if selected == nil {
+		return []int{defaultQoderContextWindow}, nil
+	}
+	if len(*selected) == 0 {
+		return nil, fmt.Errorf("context_windows 至少选择一档")
+	}
+	seen := make(map[int]bool, len(*selected))
+	for _, window := range *selected {
+		if _, ok := qoderContextWindowLabels[window]; !ok {
+			return nil, fmt.Errorf("不支持的上下文长度: %d", window)
+		}
+		seen[window] = true
+	}
+	windows := make([]int, 0, len(seen))
+	for _, window := range []int{200_000, 400_000, 1_000_000} {
+		if seen[window] {
+			windows = append(windows, window)
+		}
+	}
+	return windows, nil
+}
+
 // importReasoning 高思考配置：与 token-plan-import skill 的 REASONING_HIGH 对齐。
 var importReasoning = map[string]any{
 	"effort":             "high",
@@ -42,92 +73,7 @@ type importTarget struct {
 	Description string `json:"description"`
 }
 
-// importPlatform 模型来源平台元信息（供 targets 接口展示与导入筛选）。
-type importPlatform struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
-
-// importPlatformDefs 与 /v1/models 的来源前缀保持一致；MiniMax 开放平台允许 mm/mms 等配置组。
-var importPlatformDefs = []importPlatform{
-	{ID: "workbuddy-cn", Label: "WorkBuddy 国内版"},
-	{ID: "workbuddy-global", Label: "WorkBuddy 国际版"},
-	{ID: "qoder-cn", Label: "Qoder 国内版"},
-	{ID: "qoder-intl", Label: "Qoder 国际版"},
-	{ID: "trae", Label: "Trae"},
-	{ID: "minimax-code", Label: "MiniMax Code"},
-	{ID: "minimax-api", Label: "MiniMax 开放平台"},
-	{ID: "opencode", Label: "OpenCode"},
-}
-
-// importPlatforms 返回平台元数据副本，避免调用方修改全局定义。
-func importPlatforms() []importPlatform {
-	out := make([]importPlatform, len(importPlatformDefs))
-	copy(out, importPlatformDefs)
-	return out
-}
-
-// parseImportPlatforms 校验前端所选平台；nil/空数组兼容旧客户端，表示全选。
-func parseImportPlatforms(values []string) (map[string]bool, error) {
-	if len(values) == 0 {
-		return nil, nil
-	}
-	valid := make(map[string]bool, len(importPlatformDefs))
-	for _, p := range importPlatformDefs {
-		valid[p.ID] = true
-	}
-	selected := make(map[string]bool, len(values))
-	for _, raw := range values {
-		id := strings.TrimSpace(raw)
-		if id == "" {
-			return nil, fmt.Errorf("platforms 不能包含空值")
-		}
-		if !valid[id] {
-			return nil, fmt.Errorf("不支持的 platform: %s", id)
-		}
-		selected[id] = true
-	}
-	return selected, nil
-}
-
-// importPlatformID 把模型调用值的 realm 前缀映射为导入页平台 id。
-func importPlatformID(realm string) string {
-	switch realm {
-	case "cn":
-		return "workbuddy-cn"
-	case "global":
-		return "workbuddy-global"
-	case "minimax":
-		return "minimax-code"
-	case "qoder-cn", "qoder-intl", "trae", "opencode":
-		return realm
-	default:
-		if strings.HasPrefix(realm, "mm") {
-			return "minimax-api"
-		}
-		return realm
-	}
-}
-
-// filterImportIDs 先按所选平台筛选，再剔除模型页已关闭项；空 selected 表示全选。
-func (p *Panel) filterImportIDs(ids []string, selected map[string]bool) []string {
-	out := make([]string, 0, len(ids))
-	for _, id := range ids {
-		if len(selected) > 0 {
-			realm, _, ok := strings.Cut(id, ":")
-			if !ok || !selected[importPlatformID(realm)] {
-				continue
-			}
-		}
-		if !p.modelEnabled(id) {
-			continue
-		}
-		out = append(out, id)
-	}
-	return out
-}
-
-// resolveTargets 计算四工具的配置路径与检测状态（文件/目录是否存在）。
+// resolveTargets 计算工具的配置路径与检测状态（文件/目录是否存在）。
 func (p *Panel) resolveTargets() []importTarget {
 	home, _ := os.UserHomeDir()
 	defs := []struct {
@@ -136,6 +82,7 @@ func (p *Panel) resolveTargets() []importTarget {
 	}{
 		{"workbuddy", "WorkBuddy 国内版", ".workbuddy", "workbuddy", "顶层数组 models.json", false},
 		{"workbuddyai", "WorkBuddy 国际版", ".workbuddy-ai", "workbuddy", "顶层数组 models.json", false},
+		{"codebuddy", "CodeBuddy", ".codebuddy", "workbuddy", "顶层数组 models.json", false},
 		{"qodercn", "Qoder 国内版", ".qoder-cn", "qoder", "settings.json providers 段", true},
 		{"qoder", "Qoder 国际版", ".qoder", "qoder", "settings.json providers 段", true},
 	}
@@ -157,10 +104,10 @@ func (p *Panel) resolveTargets() []importTarget {
 	return out
 }
 
-// importTargets GET：四工具列表与当前检测状态。
+// importTargets GET：工具列表与当前检测状态。
 func (p *Panel) importTargets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "targets": p.resolveTargets(), "platforms": importPlatforms(),
+		"ok": true, "targets": p.resolveTargets(),
 		"base_url": p.gatewayBaseURL(),
 	})
 }
@@ -184,16 +131,15 @@ type importRunResult struct {
 	Error       string `json:"error,omitempty"`
 }
 
-// importRun POST：执行导入 {"target":"workbuddyai","platforms":["opencode"]}。
-// platforms 省略或为空时兼容旧客户端，按全选处理；模型页关闭项始终不导入。
+// importRun POST：执行导入 {"target":"workbuddyai"}。
 func (p *Panel) importRun(w http.ResponseWriter, r *http.Request) {
 	if p.cfg.V1ModelIDs == nil {
 		writeErr(w, http.StatusServiceUnavailable, "模型清单来源未就绪（网关尚未完全启动）")
 		return
 	}
 	var body struct {
-		Target    string   `json:"target"`
-		Platforms []string `json:"platforms"`
+		Target         string `json:"target"`
+		ContextWindows *[]int `json:"context_windows"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
@@ -225,20 +171,25 @@ func (p *Panel) importRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "不支持的 target: "+target)
 		return
 	}
-	selectedPlatforms, err := parseImportPlatforms(body.Platforms)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+
+	var contextWindows []int
+	if tt.Kind == "qoder" {
+		var err error
+		contextWindows, err = normalizeQoderContextWindows(body.ContextWindows)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 
-	ids := p.filterImportIDs(p.cfg.V1ModelIDs(), selectedPlatforms)
+	ids := p.cfg.V1ModelIDs()
 	base := p.gatewayBaseURL()
 	start := time.Now()
 	var res importRunResult
 	if tt.Kind == "workbuddy" {
 		res = p.writeWorkBuddy(*tt, ids, base, apiKey)
 	} else {
-		res = p.writeQoder(*tt, ids, base, apiKey)
+		res = p.writeQoder(*tt, ids, base, apiKey, contextWindows)
 	}
 	res.RestartHint = true
 	res.ConfigPath = tt.ConfigPath
@@ -306,7 +257,7 @@ func (p *Panel) writeWorkBuddy(t importTarget, ids []string, base, apiKey string
 }
 
 // writeQoder 写 Qoder 系 settings.json（providers 段新增 openai-compatible provider）。
-func (p *Panel) writeQoder(t importTarget, ids []string, base, apiKey string) importRunResult {
+func (p *Panel) writeQoder(t importTarget, ids []string, base, apiKey string, contextWindows []int) importRunResult {
 	res := importRunResult{OK: true}
 	path := t.ConfigPath
 	settings := map[string]any{}
@@ -347,22 +298,24 @@ func (p *Panel) writeQoder(t importTarget, ids []string, base, apiKey string) im
 		}
 	}
 
-	modelEntries := make([]map[string]any, 0, len(ids))
+	modelEntries := make([]map[string]any, 0, len(ids)*len(contextWindows))
 	for _, id := range ids {
-		modelEntries = append(modelEntries, map[string]any{
-			"capabilities": map[string]any{
-				"thinking": map[string]any{
-					"modes":                 []string{"enabled"},
-					"supportedEffortLevels": []string{"high", "low"},
-					"supportsEffort":        true,
+		for _, window := range contextWindows {
+			modelEntries = append(modelEntries, map[string]any{
+				"capabilities": map[string]any{
+					"thinking": map[string]any{
+						"modes":                 []string{"enabled"},
+						"supportedEffortLevels": []string{"high", "low"},
+						"supportsEffort":        true,
+					},
+					"vision": false,
 				},
-				"vision": false,
-			},
-			"contextWindow":   200000,
-			"displayName":     wb2aSourcePrefix + ":" + id,
-			"maxOutputTokens": 8192,
-			"model":           id,
-		})
+				"contextWindow":   window,
+				"displayName":     wb2aSourcePrefix + ":" + id + " (" + qoderContextWindowLabels[window] + ")",
+				"maxOutputTokens": 8192,
+				"model":           id,
+			})
+		}
 	}
 	provider := map[string]any{
 		"apiKey":   apiKey,
