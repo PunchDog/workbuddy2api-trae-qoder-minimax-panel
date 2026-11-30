@@ -209,6 +209,10 @@ export interface ImportRunRequest {
   platforms?: string[]
 }
 /** POST /panel/api/import/run */
+export interface ImportRunRequest {
+  target: string
+  context_windows?: number[]
+}
 export interface ImportRunResponse {
   ok: boolean
   removed_old: number

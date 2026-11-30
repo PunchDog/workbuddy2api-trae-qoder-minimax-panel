@@ -183,6 +183,29 @@ describe('用量页对齐预览（J7 三图不恢复）', () => {
   })
 })
 
+describe('工具导入 Qoder 上下文', () => {
+  it('默认 1M，支持三档全选并提交所选窗口', () => {
+    const view = readSrc('views/ImportView.vue')
+    expect(view).toContain("const contextWindows = ref<number[]>([1_000_000])")
+    expect(view).toContain("{ label: '200K', value: 200_000 }")
+    expect(view).toContain("{ label: '400K', value: 400_000 }")
+    expect(view).toContain("{ label: '1M', value: 1_000_000 }")
+    expect(view).toContain('v-if="isQoder"')
+    expect(view).toContain('payload.context_windows = [...contextWindows.value]')
+  })
+})
+
+describe('运行日志自动刷新', () => {
+  it('停留时每 5 秒刷新，并在离开页面后清理定时器', () => {
+    const logs = readSrc('views/LogsView.vue')
+    expect(logs).toContain('const LOGS_REFRESH_MS = 5_000')
+    expect(logs).toContain('window.setInterval(refreshLogs, LOGS_REFRESH_MS)')
+    expect(logs).toContain('window.clearInterval(refreshTimer)')
+    expect(logs).toContain("document.removeEventListener('visibilitychange', refreshLogs)")
+    expect(logs).toContain("document.visibilityState !== 'visible'")
+  })
+})
+
 describe('CSP 内联脚本守卫（TestIndexHTMLNoInlineScript）', () => {
   const distIndex = path.resolve(here, '../dist/index.html')
 

@@ -232,14 +232,16 @@ async function workbuddyLogin(): Promise<void> {
   status.value = '正在获取 WorkBuddy 授权链接…'
   try {
     const start = await api<ApiResult>('ide/workbuddy/start', {
-      method: 'POST', body: JSON.stringify({ edition: form.edition }),
+      method: 'POST', body: JSON.stringify({ edition: form.edition, openBrowser: true }),
     })
     if (mine !== generation) return
     if (!start.ok) throw new Error(String(start.error || '登录初始化失败'))
     if (!start.authUrl || !start.state) throw new Error('上游没有返回登录状态')
-    // 必须在用户点击栈内同步开空白页，否则异步开窗常被拦截；这里直接带 URL 打开。
-    openAuth(String(start.authUrl))
-    status.value = '等待浏览器完成授权…'
+    // Linux WebView 的 window.open 不会调用系统默认浏览器，统一交给后端 OpenURL。
+    authUrl.value = String(start.authUrl)
+    status.value = start.browserError
+      ? `系统浏览器打开失败，请点击上方授权链接手动打开：${String(start.browserError)}`
+      : '等待浏览器完成授权…'
     // WorkBuddy 轮询是 POST + {edition,state}，不能复用通用 GET poll。
     const done = await workbuddyPoll(String(start.state))
     if (mine !== generation) return

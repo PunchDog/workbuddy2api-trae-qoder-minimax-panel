@@ -38,9 +38,9 @@ func (p *Panel) workbuddyAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 	curUID, _ := ideauth.WorkBuddyCurrentUID()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":       true,
-		"accounts": list,
-		"current":  curUID,
+		"ok":        true,
+		"accounts":  list,
+		"current":   curUID,
 		"configDir": ideauth.WorkBuddyConfigDir(),
 		"endpoints": ideauth.WorkBuddyEndpoints,
 	})
@@ -49,7 +49,8 @@ func (p *Panel) workbuddyAccounts(w http.ResponseWriter, r *http.Request) {
 // workbuddyStart 发起一次登录，返回 state 与授权地址（不阻塞等待）。
 func (p *Panel) workbuddyStart(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Edition string `json:"edition"`
+		Edition     string `json:"edition"`
+		OpenBrowser bool   `json:"openBrowser"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 	state, url, err := ideauth.WorkBuddyStartLogin(wbEdition(req.Edition))
@@ -57,7 +58,15 @@ func (p *Panel) workbuddyStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "state": state, "authUrl": url})
+	resp := map[string]any{"ok": true, "state": state, "authUrl": url}
+	if req.OpenBrowser {
+		// WebView 内的 window.open 在 Linux 不会交给系统默认浏览器；由后端
+		// 复用无头/阻塞式登录同一套 OpenURL，确保桌面端也能拉起授权页。
+		if openErr := ideauth.OpenURL(url); openErr != nil {
+			resp["browserError"] = openErr.Error()
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // workbuddyPoll 轮询登录结果；成功后落库。

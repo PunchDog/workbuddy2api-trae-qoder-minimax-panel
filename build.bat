@@ -27,7 +27,7 @@ if errorlevel 1 goto err
 
 echo [3/4] build desktop ..\dist\WorkBuddy2API.exe (cmd/app, Wails shell)...
 set CGO_ENABLED=1
-go build -trimpath -tags production -ldflags "-s -w -H=windowsgui" -o ..\dist\WorkBuddy2API.exe .\cmd\app
+go build -trimpath -tags production,desktop -ldflags "-s -w -H=windowsgui" -o ..\dist\WorkBuddy2API.exe .\cmd\app
 if errorlevel 1 goto err
 
 echo [4/4] build server ..\wb2api.exe (cmd/server)...

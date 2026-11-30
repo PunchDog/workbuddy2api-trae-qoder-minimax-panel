@@ -32,12 +32,25 @@ tasks:
       - npm --prefix {{.FRONTEND_DIR}} run typecheck
 
   run:
-    desc: 桌面运行（构建前端 + 启动 Wails WebView 壳，Windows/CGO=1）
+    desc: 按宿主平台运行桌面端（Windows/Linux，CGO=1）
+    cmds:
+      - task: "{{OS}}:run"
+
+  windows:run:
+    desc: Windows 桌面运行
     env:
       CGO_ENABLED: '1'
     cmds:
       - task: frontend:build
-      - go run -trimpath -tags production ./cmd/app
+      - go run -trimpath -tags production,desktop ./cmd/app
+
+  linux:run:
+    desc: Linux 桌面运行（GTK4 + WebKitGTK 6.0）
+    env:
+      CGO_ENABLED: '1'
+    cmds:
+      - task: frontend:build
+      - go run -trimpath -tags production,desktop ./cmd/app
 
   build:server:
     desc: 无头网关（Linux/CI，CGO_ENABLED=0）
@@ -48,15 +61,28 @@ tasks:
       - go build -trimpath -tags server -o bin/wb2api ./cmd/server
 
   build:desktop:
-    desc: 桌面 exe（Windows + CGO_ENABLED=1，前端 dist 由 go:embed 提供）
+    desc: 按宿主平台构建桌面程序（Windows EXE / Linux 单文件）
+    cmds:
+      - task: "{{OS}}:build:desktop"
+
+  windows:build:desktop:
+    desc: Windows 桌面 EXE（CGO_ENABLED=1）
     env:
       CGO_ENABLED: '1'
     cmds:
       - task: frontend:build
-      - go build -trimpath -tags production -ldflags "-s -w -H=windowsgui" -o dist/WorkBuddy2API.exe ./cmd/app
+      - go build -trimpath -tags production,desktop -ldflags "-s -w -H=windowsgui" -o dist/WorkBuddy2API.exe ./cmd/app
+
+  linux:build:desktop:
+    desc: Linux 桌面程序（GTK4 + WebKitGTK 6.0，CGO_ENABLED=1）
+    env:
+      CGO_ENABLED: '1'
+    cmds:
+      - task: frontend:build
+      - go build -trimpath -tags production,desktop -ldflags "-s -w" -o dist/WorkBuddy2API ./cmd/app
 
   build:
-    desc: 前端产物 + 桌面壳 + 无头网关（frontend:build 由 build:desktop 承担，避免重复构建）
+    desc: 前端产物 + 宿主平台桌面壳 + 无头网关（frontend:build 由 build:desktop 承担）
     cmds:
       - task: build:desktop
       - task: build:server
