@@ -48,7 +48,7 @@ import {
 } from '@/utils/tasks'
 
 /** 积分任务弹窗：扫描 / 一键完成 / 状态汇总（现役 taskAutoResult + qrow）。 */
-const props = defineProps<{ visible: boolean }>()
+defineProps<{ visible: boolean }>()
 const emit = defineEmits<{ 'update:visible': [value: boolean]; changed: [] }>()
 
 const scanning = ref(false)

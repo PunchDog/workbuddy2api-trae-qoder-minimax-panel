@@ -301,6 +301,3 @@ func discoverClientExe(imageNames []string) string {
 	scanCache.Store(cacheKey, scanEntry{path: "", at: time.Now()})
 	return ""
 }
-
-// ResetClientScanCache 清空发现缓存（面板「重新扫描客户端」用）。
-func ResetClientScanCache() { scanCache = sync.Map{} }

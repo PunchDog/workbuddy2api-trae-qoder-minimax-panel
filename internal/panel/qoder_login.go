@@ -123,11 +123,6 @@ func qoderRealmLabel(realm string) string {
 	}
 }
 
-// qoderLogoutClient 退出客户端当前账号（自动探测目录），让客户端回到登录页。
-func qoderLogoutClient() (string, error) {
-	return qoderLogoutClientForRealm("")
-}
-
 // qoderLogoutClientForRealm 退出指定版本客户端的当前账号。
 //
 // 三个坑（都踩过）：

@@ -68,7 +68,7 @@ func (p *Panel) syncIDEWorkBuddyToMainPool(force bool) int {
 			continue
 		}
 		uid := strings.TrimSpace(snap.Account.UID)
-		if !validImportUID(uid) || strings.TrimSpace(snap.Auth.AccessToken) == "" {
+		if !validUID(uid) || strings.TrimSpace(snap.Auth.AccessToken) == "" {
 			continue
 		}
 		if p.cfg.Pool.AuthByUID(uid) != nil {

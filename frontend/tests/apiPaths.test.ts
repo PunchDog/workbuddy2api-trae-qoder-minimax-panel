@@ -7,8 +7,7 @@ import { resolve, relative } from 'node:path'
  * 必须是 internal/panel 现役已注册路由。白名单直接从 Go 源码提取，避免手写漂移。
  *
  * 背景：T04 全局审查曾发现 `checkin/all`、`ide/accounts`、`tasks/school/redeem`、
- * `accounts/{platform}/add` 等虚构端点；T07 又把三个 stats 端点下沉到 api/stats.ts
- * 与图表组件，故扫描范围同步扩展。
+ * `accounts/{platform}/add` 等虚构端点；扫描范围覆盖全部现役前端实现文件。
  *
  * QA 修正（2026-11-20）：原实现有两个盲区，故意注入错误端点实测不会被拦截：
  *   1) 调用正则 `api(?:<[^>]*>)?\\(` 遇到嵌套泛型（如 api<Record<string, unknown>>(...)）
@@ -163,12 +162,9 @@ describe('端点契约：前端调用必须是现役 Go 路由', () => {
     expect(registered.has('ide/qoder/accounts')).toBe(true)
     expect(registered.has('school/vouchers')).toBe(true)
     expect(registered.has('import/cockpit')).toBe(true)
-    expect(registered.has('stats/timeseries')).toBe(true)
-    expect(registered.has('stats/heatmap')).toBe(true)
-    expect(registered.has('stats/breakdown')).toBe(true)
   })
 
-  it('usedPaths 能提取到分平台端点与 T07 三端点', () => {
+  it('usedPaths 能提取到分平台端点', () => {
     const paths = usedPaths().map((p) => p.path)
     expect(paths).toContain('ide/qoder/checkin')
     expect(paths).toContain('ide/workbuddy/checkin')
@@ -176,9 +172,6 @@ describe('端点契约：前端调用必须是现役 Go 路由', () => {
     expect(paths).toContain('ide/workbuddy/accounts')
     expect(paths).toContain('import/cockpit')
     expect(paths).toContain('school/vouchers')
-    expect(paths).toContain('stats/timeseries')
-    expect(paths).toContain('stats/heatmap')
-    expect(paths).toContain('stats/breakdown')
   })
 
   it('QA 回归：嵌套泛型与三元实参里的端点也必须被扫描到', () => {
@@ -190,9 +183,8 @@ describe('端点契约：前端调用必须是现役 Go 路由', () => {
     expect(synthetic).toContain('model_locks_fixture')
 
     const paths = usedPaths().map((p) => p.path)
-    // api<PackagesResponse>(force ? 'packages?force=1' : 'packages')
+    // 三元实参中的两个 packages 路径归一后只需断言一次。
     expect(paths).toContain('packages')
-    expect(paths).toContain('packages?force=1'.split('?')[0])
     // api<RequestLogsResponse>('request_logs?' + q.toString())
     expect(paths).toContain('request_logs')
   })

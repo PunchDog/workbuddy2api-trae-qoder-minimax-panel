@@ -13,6 +13,7 @@
 //   - 请求：input/instructions/tools 形态差异 → chat 的 messages/tools；
 //   - 响应：chat 的 choices[].message → Responses 的 output[] 物品数组；
 //   - 流式：chat 的 SSE chunk → Responses 的具名事件（response.*）。
+//
 // 凡是协议里没有对应物的字段（如 previous_response_id 对应的上游无状态），
 // 用进程内短期存储补齐，让多轮续接可用。
 package server
@@ -505,8 +506,8 @@ func chatResponseToResponses(chat map[string]any, model string) map[string]any {
 				// 思维链作为独立的 reasoning 物品（Responses 的原生形态）。
 				if rc, _ := msg["reasoning_content"].(string); rc != "" {
 					output = append(output, map[string]any{
-						"type":   "reasoning",
-						"id":     "rs_" + session.NewMessageID(),
+						"type": "reasoning",
+						"id":   "rs_" + session.NewMessageID(),
 						"summary": []any{map[string]any{
 							"type": "summary_text",
 							"text": rc,
@@ -564,7 +565,7 @@ func chatResponseToResponses(chat map[string]any, model string) map[string]any {
 		"output":               output,
 		"output_text":          text,
 		"error":                nil,
-		"incomplete_details":    nil,
+		"incomplete_details":   nil,
 		"instructions":         nil,
 		"max_output_tokens":    nil,
 		"metadata":             map[string]any{},
@@ -656,9 +657,8 @@ type storedResp struct {
 }
 
 const (
-	respStoreMax  = 128
-	respStoreTTL  = time.Hour
-	respStoreTrim = 32 // 每次写入顺手裁掉的最老条目数
+	respStoreMax = 128
+	respStoreTTL = time.Hour
 )
 
 func (s *respStore) put(id string, msgs []any) {

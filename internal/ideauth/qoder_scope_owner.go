@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 )
 
@@ -57,11 +56,6 @@ func qoderCollectIDs(v any, out map[string]bool) {
 	}
 }
 
-// qoderClientScopeBuckets 解析客户端数据文件（自动探测目录），返回所有 scope 桶。
-func qoderClientScopeBuckets() []qoderScopeBucket {
-	return qoderClientScopeBucketsInDir(QoderDataDir())
-}
-
 // qoderClientScopeBucketsInDir 解析指定客户端目录的数据文件，返回所有 scope 桶。
 func qoderClientScopeBucketsInDir(dir string) []qoderScopeBucket {
 	var buckets []qoderScopeBucket
@@ -98,12 +92,6 @@ func qoderClientScopeBucketsInDir(dir string) []qoderScopeBucket {
 		}
 	}
 	return buckets
-}
-
-// qoderAccountScopeByRuntime 用服务端 /api/v1/agents 与客户端 scope 桶求交集，
-// 解出**这个账号自己的** scope（自动探测目录）。解不出来返回 ("", false)。
-func qoderAccountScopeByRuntime(auth *QoderAuth, dev *QoderDevice, scopeHint string) (string, bool) {
-	return qoderAccountScopeByRuntimeInDir(QoderDataDir(), auth, dev, scopeHint)
 }
 
 // qoderAccountScopeByRuntimeInDir 指定客户端目录版本：scope 桶取自 dir，
@@ -165,26 +153,4 @@ func qoderAccountScopeByRuntimeInDir(dir string, auth *QoderAuth, dev *QoderDevi
 		return "", false
 	}
 	return best, true
-}
-
-// QoderAccountScope 解析指定登录态**自身**的 scope（解不出返回空串）。
-func QoderAccountScope(auth *QoderAuth, dev *QoderDevice) string {
-	s, _ := qoderAccountScopeByRuntime(auth, dev, currentQoderScope())
-	return s
-}
-
-// qoderScopeBucketsForTest 供测试用：返回 scope → id 数量。
-func qoderScopeBucketsForTest() map[string]int {
-	out := map[string]int{}
-	for _, b := range qoderClientScopeBuckets() {
-		out[b.Scope] = len(b.IDs)
-	}
-	return out
-}
-
-// qoderSortedScopes 返回排序后的 scope 列表（稳定输出，便于测试与调试）。
-func qoderSortedScopes(in []string) []string {
-	out := append([]string(nil), in...)
-	sort.Strings(out)
-	return out
 }

@@ -1,6 +1,5 @@
 /*
- * packages.test.ts —— 迁移 Go TestAppJSDetailGroups / ExpirySummary /
- * ExpirySortedByExpiry / ExpirySnapshotRenders 到 Vitest。
+ * packages.test.ts —— 迁移 Go TestAppJSDetailGroups / ExpirySortedByExpiry 到 Vitest。
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -8,11 +7,10 @@ import {
   expDaysLeft,
   pkAccountColorMap,
   pkDetailGroups,
-  pkDetailLimit,
+  qoderCreditCards,
   seriesColor,
   sortByExpiry,
-  sortByExpirySnapshot,
-  summarizeCreditDays,
+  traeCreditCards,
   type CreditPack,
   type PackAccount,
 } from '../src/utils/packages'
@@ -40,11 +38,6 @@ describe('明细分组（TestAppJSDetailGroups）', () => {
     expect(out.usedSize).toBe(700)
     expect(input.map((p) => p.id).join(',')).toBe(before)
   })
-
-  it('明细展示数默认 5，可配置', () => {
-    expect(pkDetailLimit({})).toBe(5)
-    expect(pkDetailLimit({ panel: { package_detail_limit: 7 } })).toBe(7)
-  })
 })
 
 describe('序列色 fallback（F6 色值归一）', () => {
@@ -56,37 +49,7 @@ describe('序列色 fallback（F6 色值归一）', () => {
   })
 })
 
-describe('到期聚合（TestAppJSExpirySummary）', () => {
-  const day = 86400000
-  const now = 100000
-
-  it('按到期日归并、账号内按总余额钳制、失败账号计入 unavailable', () => {
-    const list: PackAccount[] = [
-      {
-        uid: 'a', remain: 100,
-        packages: [
-          { name: 'soon-a', remain: 30, expires_at: now + day },
-          { name: 'later', remain: 70, expires_at: now + 7 * day },
-        ],
-      },
-      {
-        uid: 'b', remain: 55,
-        packages: [
-          { name: 'soon-b', remain: 20, expires_at: now + day },
-          { name: 'unknown', remain: 5, end_time: '' },
-        ],
-      },
-      { uid: 'err', error: 'offline' },
-    ]
-    const out = summarizeCreditDays(list, now)
-    expect(out.rows.map((r) => ({ days: r.days, credits: r.credits }))).toEqual([
-      { days: 1, credits: 50 },
-      { days: 7, credits: 70 },
-    ])
-    expect(out.accountCount).toBe(3)
-    expect(out.unavailable).toBe(1)
-  })
-
+describe('账号序列色', () => {
   it('账号颜色按 UID 稳定分配', () => {
     expect(pkAccountColorMap([{ uid: 'b' }, { uid: 'a' }]).get('a')).toBe('#4f8cff')
     expect(pkAccountColorMap([{ uid: 'a' }, { uid: 'b' }]).get('b')).toBe('#25b08b')
@@ -133,27 +96,8 @@ describe('到期提醒排序（TestAppJSExpirySortedByExpiry）', () => {
   })
 })
 
-describe('快照到期排序（TestAppJSExpirySnapshotRenders）', () => {
-  it('只给 overview 形态字段也能排序：最近到期在前，无信息者最后', () => {
-    const day = (n: number): string => {
-      const d = new Date()
-      d.setHours(0, 0, 0, 0)
-      d.setDate(d.getDate() + n)
-      return d.toISOString()
-    }
-    const data: PackAccount[] = [
-      { uid: 'a', nickname: '秋', credits: 4099, credits_earliest_expiry: day(2), credits_earliest_remaining: 499 },
-      { uid: 'b', nickname: '秋千易', credits: 3243, credits_earliest_expiry: day(30), credits_earliest_remaining: 43 },
-      { uid: 'c', nickname: '长期包', credits: 900, credits_earliest_expiry: null, credits_earliest_remaining: 0 },
-    ]
-    const out = sortByExpirySnapshot(data)
-    expect(out.map((a) => a.nickname)).toEqual(['秋', '秋千易', '长期包'])
-  })
-})
-
 describe('IDE 平台积分卡（Trae / Qoder）', () => {
-  it('traeCreditCards 合并同名包为一段并汇总剩余/已用到期', async () => {
-    const { traeCreditCards } = await import('../src/utils/packages')
+  it('traeCreditCards 合并同名包为一段并汇总剩余/已用到期', () => {
     const cards = traeCreditCards([{
       name: 'TraeA',
       packs: [
@@ -171,15 +115,13 @@ describe('IDE 平台积分卡（Trae / Qoder）', () => {
     expect(cards[0].note).toContain('签到奖励：+100 Credits/天')
   })
 
-  it('traeCreditCards 无逐包明细时标 error 而非伪造积分', async () => {
-    const { traeCreditCards } = await import('../src/utils/packages')
+  it('traeCreditCards 无逐包明细时标 error 而非伪造积分', () => {
     const cards = traeCreditCards([{ name: 'TraeB' }])
     expect(cards[0].error).toBeTruthy()
     expect(cards[0].remain).toBe(0)
   })
 
-  it('qoderCreditCards 合并套餐内+附加，9999 年到期视为不过期', async () => {
-    const { qoderCreditCards } = await import('../src/utils/packages')
+  it('qoderCreditCards 合并套餐内+附加，9999 年到期视为不过期', () => {
     const cards = qoderCreditCards(
       [{ email: 'a@x.com', name: 'QoderA', realm: 'cn' }],
       [{
@@ -198,8 +140,7 @@ describe('IDE 平台积分卡（Trae / Qoder）', () => {
     expect(cards[0].segments.map((s) => s.label)).toEqual(['套餐内', '附加/签到'])
   })
 
-  it('qoderCreditCards phase!=ok 的账号标 error 不伪造积分', async () => {
-    const { qoderCreditCards } = await import('../src/utils/packages')
+  it('qoderCreditCards phase!=ok 的账号标 error 不伪造积分', () => {
     const cards = qoderCreditCards(
       [{ email: 'b@x.com', realm: 'intl' }],
       [{ phase: 'login_required', msg: '未登录' }],

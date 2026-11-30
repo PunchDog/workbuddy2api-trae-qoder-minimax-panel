@@ -229,22 +229,6 @@ func acceptCandidates(tasks []upstream.Task) (codes []string, skippedChecklist i
 	return codes, skippedChecklist
 }
 
-// checklistSummary 判断任务列表是否为国际版「成长路径」清单型，并数出未完成项。
-// 返回 (是否清单型, 未完成数)。
-func checklistSummary(tasks []upstream.Task) (bool, int) {
-	checklist, pending := false, 0
-	for _, t := range tasks {
-		if !t.Checklist {
-			continue
-		}
-		checklist = true
-		if !t.Claimed && t.Status != "claimed" && t.Status != "completed" {
-			pending++
-		}
-	}
-	return checklist, pending
-}
-
 // countAcceptResults 统计接受结果：返回 (成功数, 失败数)。
 // "already_accepted"（幂等重放）与 "task already completed" 都计入成功。
 func countAcceptResults(results []upstream.AcceptResult) (ok, failed int) {

@@ -94,16 +94,6 @@ func loadQoderEgressLocked() (*QoderEgressPool, error) {
 	return &pool, nil
 }
 
-// SaveQoderEgress 原子写回出口配置。
-//
-// 键在写盘前统一规范化为小写去空格，并回填 profile.Email，保证读出来的键与
-// 记录里的 email 一致（T6 面板会按 profile.Email 展示）。
-func SaveQoderEgress(p *QoderEgressPool) error {
-	qoderEgressMu.Lock()
-	defer qoderEgressMu.Unlock()
-	return saveQoderEgressLocked(p)
-}
-
 func saveQoderEgressLocked(p *QoderEgressPool) error {
 	if p == nil {
 		return fmt.Errorf("nil egress pool")

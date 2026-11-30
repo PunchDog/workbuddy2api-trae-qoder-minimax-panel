@@ -1279,14 +1279,8 @@ func qoderIsGrantNotFound(msg string) bool {
 	return strings.Contains(u, "HTTP404") || strings.Contains(u, "HTTP 404")
 }
 
-// qoderDeviceForEmailSafe 按账号解析设备；配置损坏时回落真实设备（不阻断签到）。
-//
-// uid = 该账号的 uid（用于按账号派生的设备身份，见 QoderDeviceForAccount2）。
-func qoderDeviceForEmailSafe(email string, uid string) (*QoderDevice, error) {
-	return qoderDeviceForEmailSafeEnv(email, uid, "3")
-}
-
-// qoderDeviceForEmailSafeEnv 同 qoderDeviceForEmailSafe，但指定 runtime-info 环境码。
+// qoderDeviceForEmailSafeEnv 按账号与指定的 runtime-info 环境码解析设备；
+// 配置损坏时回落真实设备（不阻断签到）。uid 用于按账号派生的设备身份。
 func qoderDeviceForEmailSafeEnv(email, uid, env string) (*QoderDevice, error) {
 	dev, err := QoderDeviceForAccountEnv(email, uid, env)
 	if err == nil && dev != nil {
@@ -1622,15 +1616,6 @@ func QuotaHolderInGroup(excludeEmail string) (string, bool) {
 	}
 	sort.Strings(holders)
 	return holders[0], true
-}
-
-// UsedDeviceQuotaToday 报告**同一个人的另一个账号**今天是否已领走每日额度
-// （用于向看不到今日活动的账号解释原因）。
-//
-// 名字保留是为了不破坏既有调用点，语义已从「同设备」改成「同一人」。
-func UsedDeviceQuotaToday(excludeEmail string) bool {
-	_, ok := QuotaHolderInGroup(excludeEmail)
-	return ok
 }
 
 // QoderScanAccount 号池单账号的上游核实结果。

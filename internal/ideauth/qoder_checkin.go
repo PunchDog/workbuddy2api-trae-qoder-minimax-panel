@@ -687,10 +687,6 @@ func qoderDoOnce(client *http.Client, url, method, token string, body []byte, de
 	return resp.StatusCode, raw, nil
 }
 
-type qoderAPIResp struct {
-	Data json.RawMessage `json:"data"`
-}
-
 // QoderCheckin 对当前登录的 Qoder 账号执行每日签到。
 func QoderCheckin() (*QoderCheckinResult, error) {
 	auth, err := ReadQoderAuth()
@@ -890,86 +886,6 @@ func qoderCheckinAuth(auth *QoderAuth, dev *QoderDevice, scope string) (res *Qod
 		}
 	}
 	return res, newAccess, newRefresh
-}
-
-// qoderClaimInstance 用指定的活动实例 id 领一次。
-//
-// 用途：**探测**「服务端把同一个人算作一个人」这件事。
-//
-// 实测（2026-10-24）：Qoder 的每日 100 Credits 按**人**给，一个人的多个账号
-// 共用同一条活动实例；第一个账号领过之后，另一个账号的 campaigns 列表里就
-// 看不到这条活动了。此时用**另一个账号**的实例 id 去领，服务端会如实回答：
-//
-//	{"status":"BLOCKED","failureCode":"SAME_PERSON_ALREADY_CLAIMED", …}
-//
-// 拿到这个真实判定，面板才能说「今天已签到（同一人额度已由另一账号领取）」，
-// 而不是含糊的"暂无签到活动" —— 前者是事实，后者会让人以为没签上。
-//
-// 返回：phase ∈ {"claimed"（真领到了）, "blocked"（同一人已领）, ""（无结论）}；
-// detail 是服务端的 failureCode（blocked 时）；claimedAt 是服务端给的领取时刻。
-func qoderClaimInstance(auth *QoderAuth, dev *QoderDevice, cid, scope string) (phase string, amount float64, detail string, claimedAt string) {
-	if auth == nil || cid == "" {
-		return "", 0, "", ""
-	}
-	if dev == nil {
-		dev = &QoderDevice{}
-	}
-	token := auth.Token
-	if qoderAuthExpired(auth) {
-		if nt, _, ok := qoderRefreshToken(auth, qoderOpenAPIBaseList(qoderAuthRealm(auth), scope)[0], dev); ok {
-			token = nt
-		}
-	}
-	for _, b := range qoderOpenAPIBaseList(qoderAuthRealm(auth), scope) {
-		st, raw, err := qoderDo(b, fmt.Sprintf(qoderPathClaim, cid), http.MethodPost, token, []byte("{}"), dev)
-		if err != nil || st != http.StatusOK {
-			continue
-		}
-		var r struct {
-			Status      string `json:"status"`
-			FailureCode string `json:"failureCode"`
-			ErrorCode   string `json:"errorCode"`
-			ClaimedAt   string `json:"claimedAt"`
-			Benefit     struct {
-				Amount float64 `json:"amount"`
-			} `json:"benefit"`
-		}
-		if json.Unmarshal(raw, &r) != nil {
-			continue
-		}
-		switch r.Status {
-		case "CLAIMED", "SUCCESS":
-			return "claimed", r.Benefit.Amount, "", r.ClaimedAt
-		case "BLOCKED":
-			code := r.FailureCode
-			if code == "" {
-				code = r.ErrorCode
-			}
-			return "blocked", 0, code, ""
-		}
-	}
-	return "", 0, "", ""
-}
-
-// QoderCheckinStatus 查询当前账号的签到状态（不领取）。phase：
-// claimed（今日已领）/ claimable（今日可领）/ pending（活动未下发或只有陈旧活动）/
-// login_required / error。
-//
-// 与签到路径同一套判定（qoderClassifyCampaigns）：只有「今天下发的活动」CLAIMED
-// 才算已签，昨天的陈旧活动一律报 pending。过期 token 先续期再查（国际服对过期
-// token 返回 200 + 空列表，不刷新会永远"暂无活动"）。
-func QoderCheckinStatus() *QoderCheckinResult {
-	auth, err := ReadQoderAuth()
-	if err != nil {
-		return &QoderCheckinResult{Phase: "login_required", Msg: "未登录或无法读取登录态"}
-	}
-	dev := qoderDeviceForAccount(auth)
-	res := qoderScanAuth(auth, dev, currentQoderScope())
-	if at, rt := res.newAccess, res.newRefresh; at != "" || rt != "" {
-		// 当前登录号：续期结果必须写回客户端登录态。
-		_ = writeBackQoderTokens(auth, at, rt)
-	}
-	return res.result
 }
 
 // QoderScanCurrent 对「当前客户端登录账号」做一次上游核实（只查不领），

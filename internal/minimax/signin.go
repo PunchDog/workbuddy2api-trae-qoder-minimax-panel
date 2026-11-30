@@ -279,13 +279,6 @@ const (
 	defaultAudience = "agent-backend"
 )
 
-func oauthURL() string {
-	if v := strings.TrimSpace(os.Getenv("MINIMAX_OAUTH_URL")); v != "" {
-		return v
-	}
-	return defaultOAuthURL
-}
-
 func oauthClientID() string {
 	if v := strings.TrimSpace(os.Getenv("MINIMAX_CLIENT_ID")); v != "" {
 		return v
@@ -408,11 +401,6 @@ func refreshAccount(ctx context.Context, c *Client, acc *Account) bool {
 // token，还会作废客户端的 RT（等于把用户从客户端里踢下线）。
 // ---------------------------------------------------------------------------
 
-// isInvalidGrant 判断是否为 refresh token 已作废（被轮换/过期）。
-func isInvalidGrant(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "invalid_grant")
-}
-
 // WriteClientCredentials 把凭证写回客户端 auth.json（按 refreshToken 匹配记录；
 // 匹配不到不写 —— 绝不覆盖不明身份的记录）。返回是否写入。
 func WriteClientCredentials(nw *Refreshed) bool {
@@ -516,11 +504,11 @@ func saveAccount(acc Account) {
 
 // RenewResult 单账号续期结果。
 type RenewResult struct {
-	ID       string `json:"id"`
-	Label    string `json:"label"`
-	Phase    string `json:"phase"` // renewed / adopted / skipped / error
-	Msg      string `json:"msg"`
-	SyncedClient bool `json:"synced_client,omitempty"` // 新 token 已同步回客户端 auth.json
+	ID           string `json:"id"`
+	Label        string `json:"label"`
+	Phase        string `json:"phase"` // renewed / adopted / skipped / error
+	Msg          string `json:"msg"`
+	SyncedClient bool   `json:"synced_client,omitempty"` // 新 token 已同步回客户端 auth.json
 }
 
 // expiringSoon 判断账号是否将在 d 内过期（已过期也算）。
@@ -701,7 +689,7 @@ func (c *Client) AddManualRegion(ctx context.Context, access, refresh string, ex
 	}
 	acc := &Account{
 		ID: id, Label: fmt.Sprintf("MiniMax 账号 %d", len(pool.Accounts)+1),
-		Region: region,
+		Region:      region,
 		AccessToken: cred.AccessToken, RefreshToken: cred.RefreshToken,
 		ExpiresAtMs: expiresAtMs, SavedAt: time.Now().Format(time.RFC3339),
 	}
@@ -740,8 +728,8 @@ func is401(err error) bool {
 
 // Account 号池中的一个 MiniMax 账号。
 type Account struct {
-	ID           string `json:"id"`
-	Label        string `json:"label"`
+	ID    string `json:"id"`
+	Label string `json:"label"`
 	// Region 区域（cn / global）。决定续期与签到打哪套域 —— 国际号必须走
 	// account.minimax.io / agent.minimax.io，用 CN 端点刷必然 invalid_grant。
 	Region       string `json:"region,omitempty"`
@@ -867,7 +855,7 @@ func CaptureCurrent(ctx context.Context, c *Client) (*Account, bool, error) {
 	}
 	acc := &Account{
 		ID: id, Label: fmt.Sprintf("MiniMax 账号 %d", len(pool.Accounts)+1),
-		Region: region,
+		Region:      region,
 		AccessToken: cred.AccessToken, RefreshToken: cred.RefreshToken,
 		ExpiresAtMs: exp, SavedAt: time.Now().Format(time.RFC3339),
 	}
@@ -902,13 +890,13 @@ func RemoveAccount(id string) error {
 
 // AccountSignin 单账号签到结果。
 type AccountSignin struct {
-	ID       string  `json:"id"`
-	Label    string  `json:"label"`
-	Phase    string  `json:"phase"` // claimed / already / error
-	Points   float64 `json:"points"`
-	Msg      string  `json:"msg"`
-	Expired  bool    `json:"expired"`
-	DayNo    int     `json:"day_no"`
+	ID      string  `json:"id"`
+	Label   string  `json:"label"`
+	Phase   string  `json:"phase"` // claimed / already / error
+	Points  float64 `json:"points"`
+	Msg     string  `json:"msg"`
+	Expired bool    `json:"expired"`
+	DayNo   int     `json:"day_no"`
 }
 
 // SigninAccounts 对号池账号逐个签到（ids 为空 = 全部）。
@@ -1014,7 +1002,7 @@ func StatusOfAccounts(ctx context.Context, client *Client) ([]AccountStatus, err
 		rc.fillProfile(ctx, a, cred)
 		st := AccountStatus{
 			ID: a.ID, Label: a.Label, UserID: a.UserID, UserName: a.UserName, Email: a.Email,
-			Region: NormalizeRegion(a.Region),
+			Region:    NormalizeRegion(a.Region),
 			AvatarURL: a.AvatarURL, Expired: cred.Expired(), ExpiresAtMs: a.ExpiresAtMs,
 		}
 		if err == nil && signin.Today != nil {

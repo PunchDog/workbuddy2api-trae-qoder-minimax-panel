@@ -39,16 +39,6 @@ func main() {
 	}
 }
 
-// probeAccount 是本次探测的账号输入。
-type probeAccount struct {
-	email string
-	snap  *ideauth.QoderSnapshot
-	auth  *ideauth.QoderAuth
-	acc   ideauth.QoderProbeAccount
-	// prepareErr 采集前的确定性错误（账号不在池里 / 无 token / token 过期等）。
-	prepareErr string
-}
-
 // probeResult 是单账号单变体的采集结果（含后续交判定用的设备信息）。
 type probeResult struct {
 	res    ideauth.QoderProbeAccountResult

@@ -36,7 +36,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'logs', label: '运行日志', glyph: '≡' },
 ]
 
-/** 合法 hash = 8 个导航项；packages 已是侧栏独立项，#packages 兼容老外链直达。 */
+/** 合法 hash = 9 个导航项；packages 已是侧栏独立项，#packages 兼容老外链直达。 */
 const VALID_VIEWS = new Set<string>(NAV_ITEMS.map((item) => item.key))
 
 export function viewFromHash(hash: string): ViewKey {
@@ -52,7 +52,7 @@ export const usePanelStore = defineStore('panel', () => {
   /** 刷新信号：视图 watch 它重新拉数据；T04 的视图实现消费。 */
   const refreshTick = ref(0)
 
-  /** 顶栏标题：8 个独立视图均有导航标签。 */
+  /** 顶栏标题：9 个独立视图均有导航标签。 */
   const title = computed(() =>
     NAV_ITEMS.find((item) => item.key === currentView.value)?.label ?? '面板')
   const loading = computed(() => loadingCount.value > 0)
@@ -100,7 +100,6 @@ export const usePanelStore = defineStore('panel', () => {
   return {
     currentView,
     timeRange,
-    loadingCount,
     loading,
     error,
     refreshTick,

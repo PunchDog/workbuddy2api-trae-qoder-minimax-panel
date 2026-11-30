@@ -32,15 +32,8 @@ import (
 // QoderProbeVersion 是输出 JSON 的契约版本（2.2.9 固定为 1）。
 const QoderProbeVersion = 1
 
-// 只读接口路径。只暴露这两个常量，防止调用方顺手拼出 claim 路径。
-const (
-	QoderProbePathCampaigns = "/sash/api/v1/me/campaigns"
-)
-
-// QoderProbeRewardPath 返回奖励查询路径（只读 GET）。
-func QoderProbeRewardPath(campaignID string) string {
-	return fmt.Sprintf("/sash/api/v1/me/campaigns/%s/reward", url.PathEscape(strings.TrimSpace(campaignID)))
-}
+// 只读活动列表路径，防止调用方顺手拼出 claim 路径。
+const QoderProbePathCampaigns = "/sash/api/v1/me/campaigns"
 
 // 结论枚举（契约 2.2.9）。
 const (

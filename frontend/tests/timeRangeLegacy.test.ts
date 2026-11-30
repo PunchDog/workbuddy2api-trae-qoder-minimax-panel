@@ -5,8 +5,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   TRANGE_PRESETS,
-  customLabel,
-  trangeLabel,
   trangeMidnight,
   trangeQuery,
   type TrangeState,
@@ -43,13 +41,11 @@ describe('时间范围查询（TestAppJSTimeRangeQuery）', () => {
     expect(Math.abs(Number(q168.get('from')) - Math.floor((now - 168 * 3600e3) / 1000))).toBeLessThan(2)
   })
 
-  it('自定义区间发用户挑的 from/to，标签为本地时刻', () => {
+  it('自定义区间发用户挑的 from/to', () => {
     const from = new Date(2026, 8, 30, 9, 0, 0)
     const to = new Date(2026, 8, 30, 18, 30, 0)
     const q = trangeQuery(state('custom', from, to), true)
     expect(q.get('from')).toBe(String(Math.floor(from.getTime() / 1000)))
     expect(q.get('to')).toBe(String(Math.floor(to.getTime() / 1000)))
-    expect(customLabel(state('custom', from, to))).toBe('9-30 09:00 → 9-30 18:30')
-    expect(trangeLabel(state('today'))).toBe('今天')
   })
 })

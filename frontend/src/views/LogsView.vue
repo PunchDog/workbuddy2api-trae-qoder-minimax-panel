@@ -117,7 +117,7 @@ import {
   type RequestRow,
 } from '@/utils/requests'
 import type { ScanError } from '@/utils/tasks'
-import { defaultTrangeState, trangeQuery, type TrangeState } from '@/utils/timeRangeLegacy'
+import { trangeQuery, type TrangeState } from '@/utils/timeRangeLegacy'
 
 /** 运行日志：KPI + 时间范围/条数/结果筛选 + 记录表（含 IP/UA 来源）+ 系统日志通道。 */
 const panel = usePanelStore()
@@ -132,6 +132,7 @@ const loadErrors = ref<ScanError[]>([])
 const rows = ref<RequestRow[]>([])
 const logEntries = ref<Array<{ at?: string; ts?: string; ch?: string; text?: string }>>([])
 const logCh = ref('all')
+// 请求记录页取最近 N 条，默认全部历史而非近 3 天。
 const preset = ref('0')
 const from = ref('')
 const to = ref('')
@@ -258,12 +259,6 @@ async function load(): Promise<void> {
 }
 
 onMounted(() => {
-  const st = defaultTrangeState()
-  // 请求记录页历史行为是"取最近 N 条"，默认全部历史而非近 3 天。
-  preset.value = '0'
-  from.value = ''
-  to.value = ''
-  void st
   void load()
   refreshTimer = window.setInterval(refreshLogs, LOGS_REFRESH_MS)
   document.addEventListener('visibilitychange', refreshLogs)
@@ -279,7 +274,6 @@ onUnmounted(() => {
 .lg-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .lg-search { width: 240px; }
 .lg-count { margin-bottom: 8px; }
-.lg-count :deep(.src-off) { color: var(--warn); }
 .lg-box {
   max-height: 240px; overflow: auto; background: var(--bg);
   border: 1px solid var(--line); border-radius: var(--wb-radius);
@@ -295,6 +289,6 @@ onUnmounted(() => {
   border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; font-size: 12px;
 }
 .clip { display: inline-block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-.ip, .rid { font-family: ui-monospace, monospace; }
+.ip { font-family: ui-monospace, monospace; }
 .lg-empty { text-align: center; color: var(--ink-3); padding: 20px; }
 </style>

@@ -123,41 +123,11 @@ func TurnKey(body []byte) string {
 	return ""
 }
 
-// contentText 取消息 content 的文本：字符串形态直接返回；数组形态（多模态 parts）
-// 拼接各 part 的 text 字段。无文本（纯图片 / null / 未知形态）返回 ""。
-func contentText(raw json.RawMessage) string {
-	s := strings.TrimSpace(string(raw))
-	if s == "" || s == "null" {
-		return ""
-	}
-	switch s[0] {
-	case '"':
-		var str string
-		if err := json.Unmarshal(raw, &str); err != nil {
-			return ""
-		}
-		return str
-	case '[':
-		var parts []struct {
-			Text string `json:"text"`
-		}
-		if err := json.Unmarshal(raw, &parts); err != nil {
-			return ""
-		}
-		var b strings.Builder
-		for _, p := range parts {
-			b.WriteString(p.Text)
-		}
-		return b.String()
-	}
-	return ""
-}
-
 // contentSignature 取消息 content 的确定性签名（G1 修复——纯图片轮不再碎片化）：
-//   - string 形态：返回文本，与 contentText 结果**完全一致**——纯文本路径键值
-//     不变，存量会话的轮键/粘性键零漂移（向后兼容契约）；
-//   - 数组形态（多模态 parts）：文本 part（type 为 "" 或 "text"，与 contentText
-//     的拼接口径一致）按原文无缝拼接；非文本 part 追加 "[type:摘要]"——摘要取该
+//   - string 形态：直接返回文本——纯文本路径键值不变，存量会话的轮键/粘性键
+//     零漂移（向后兼容契约）；
+//   - 数组形态（多模态 parts）：文本 part（type 为 "" 或 "text"）按原文无缝拼接；
+//     非文本 part 追加 "[type:摘要]"——摘要取该
 //     part 原始字节的 sha256 前 8 hex。data: base64 内联图可能超长，原文入键会
 //     放大派生哈希压力（见 TurnKey 头注），只入短摘要；type + 原文摘要天然区分
 //     不同内容/数量的非文本 part 集合，无需额外计数占位。
@@ -170,7 +140,7 @@ func contentSignature(raw json.RawMessage) string {
 	if s == "" || s == "null" {
 		return ""
 	}
-	// 字符串形态：纯文本路径签名 == contentText 结果（键值零漂移）。
+	// 字符串形态：直接返回文本（键值零漂移）。
 	if s[0] == '"' {
 		var str string
 		if err := json.Unmarshal(raw, &str); err != nil {
@@ -196,8 +166,7 @@ func contentSignature(raw json.RawMessage) string {
 			return ""
 		}
 		if p.Type == "" || p.Type == "text" {
-			// 文本 part：无缝拼接（与 contentText 完全同口径——全文本 part 的数组
-			// 签名 == contentText 结果，存量键零漂移）。
+			// 文本 part 无缝拼接，全文本 part 的数组签名等于原文拼接，存量键零漂移。
 			b.WriteString(p.Text)
 			continue
 		}

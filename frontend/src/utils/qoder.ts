@@ -13,11 +13,6 @@ export const QD_PHASE_TEXT: Record<string, string> = {
   pending: '今日未下发', failed: '失败', login_required: '需重新登录', error: '错误',
 }
 
-export const QD_STRATEGY_TEXT: Record<string, string> = {
-  isolated: '额度独立（各号各一份）', shared_person: '服务端判定同人',
-  rotated: '按人轮换', unassigned: '今日未下发', unknown: '归属未核实',
-}
-
 export interface QoderResult {
   email?: string
   phase?: string
@@ -41,10 +36,6 @@ export interface QoderBatch {
 
 export function qdPhaseText(p: string): string {
   return QD_PHASE_TEXT[p] || p || '未知'
-}
-
-export function qdStrategyText(s: string): string {
-  return QD_STRATEGY_TEXT[s] || s || ''
 }
 
 export type QdCounts = Record<QdPhase, number>

@@ -5,12 +5,6 @@
  * 统计类型与 internal/panel/stats.go 的 JSON 字段逐项对齐。
  */
 
-/** 通用写操作响应。 */
-export interface OkResponse {
-  ok: boolean
-  error?: string
-}
-
 /** 聚合量（与 usage.Agg 对齐）。credits 是积分观测，不是货币成本。 */
 export interface Agg {
   requests: number
@@ -179,11 +173,6 @@ export interface ModelSwitchesResponse {
   default: boolean
   models: Record<string, boolean>
 }
-/** POST /panel/api/model_switches */
-export interface ModelSwitchesUpdate {
-  updates: Record<string, boolean>
-}
-
 /** GET /panel/api/import/targets */
 export interface ImportTarget {
   id: string
@@ -450,15 +439,6 @@ export interface OfficialUsageResponse {
 export type StatsMetric = 'credits' | 'tokens' | 'requests'
 export type TimeseriesGranularity = 'auto' | 'hour' | 'day'
 
-export interface TimeseriesQuery {
-  from?: string | number
-  to?: string | number
-  hours?: number
-  granularity?: TimeseriesGranularity
-  metric?: StatsMetric
-  realm?: string
-}
-
 export interface TimeseriesPoint {
   t: string
   label: string
@@ -525,14 +505,6 @@ export interface HeatmapResponse {
 }
 
 export type BreakdownDimension = 'tool' | 'model' | 'account'
-
-export interface BreakdownQuery {
-  from?: string | number
-  to?: string | number
-  hours?: number
-  dimension?: BreakdownDimension
-  metric?: StatsMetric
-}
 
 export interface BreakdownItem {
   key: string

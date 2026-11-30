@@ -107,12 +107,8 @@ func MarkCheckedInAt(kind, key string, at time.Time) error {
 	return saveCheckinLogFile(f)
 }
 
-// MarkClaimed 记录某账号**真正领到**积分的时刻（phase=claimed，不是 already）。
-func MarkClaimed(kind, key string) error {
-	return MarkClaimedAt(kind, key, time.Now())
-}
-
-// MarkClaimedAt 同 MarkClaimed，时刻由调用方给（上游返回的 claimedAt 优先）。
+// MarkClaimedAt 记录某账号**真正领到**积分的时刻，由调用方给（上游返回的
+// claimedAt 优先）。
 //
 // 用途：Qoder 的每日额度服务端按「人」给，同一人的多个账号一天只有一份，
 // 谁先打谁拿到。轮换排序与可信判定都用这个时刻，所以它必须是真实时刻。
@@ -273,11 +269,6 @@ func checkinTrustLine(kind string) time.Time {
 		// 自然日刷新：今日零点起就算可信。
 		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	}
-}
-
-// qoderCheckinTrustLine Qoder 本地签到记录的可信分界线（今日 10:05 UTC+8）。
-func qoderCheckinTrustLine() time.Time {
-	return checkinTrustLine("qoder")
 }
 
 // CheckinDates 返回 kind 下全部 key → 日期 映射（用于批量列表渲染）。
@@ -595,28 +586,6 @@ func QoderClaimedDates(email string, days int) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// QoderRecentClaims 返回全部账号最近 limit 条记录（at 降序），供面板 history 端点用。
-// limit<=0 时按契约上限 500 条。
-func QoderRecentClaims(limit int) []QoderClaimRecord {
-	if limit <= 0 {
-		limit = 500
-	}
-	records := QoderClaimHistory("", 0)
-	sort.SliceStable(records, func(i, j int) bool {
-		if records[i].At != records[j].At {
-			return records[i].At > records[j].At
-		}
-		if records[i].Date != records[j].Date {
-			return records[i].Date > records[j].Date
-		}
-		return records[i].Email < records[j].Email
-	})
-	if len(records) > limit {
-		records = records[:limit]
-	}
-	return records
 }
 
 // qoderLatestClaimRecords 返回每个账号最近一条账本记录（按 date/at 取最新）。

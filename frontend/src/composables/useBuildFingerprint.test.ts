@@ -103,7 +103,6 @@ describe('useBuildFingerprint —— D8 ETag 轮询', () => {
   })
 
   it('探测失败静默降级，不弹错不误报', async () => {
-    const { make } = setup()
     const fetchMock = vi.fn(async () => { throw new Error('network down') })
     const api = useBuildFingerprint({ fetchImpl: fetchMock })
     await expect(api.probe()).resolves.toBeUndefined()

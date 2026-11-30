@@ -3,7 +3,7 @@
  * requestLogText）。对照 Go TestAppJSRequestMatch / RequestLogFormatting /
  * RequestOutcomeTagLegacyOK，迁移证据见 frontend/tests/requests.test.ts。
  */
-import { cacheRateText, esc, fmtMs, fmtTok, parseAPITime, fmtLocalDateTime, dur } from './format'
+import { cacheRateText, esc, fmtMs, fmtTok } from './format'
 
 export interface RequestRow {
   time?: string
@@ -111,58 +111,9 @@ export function requestLogText(e: RequestRow): string {
   ].filter(Boolean).join(' | ')
 }
 
-/** 积分单元格纯文本：与 reqCreditCell 同口径，供 Vue 插值使用（QA D7）。 */
+/** 积分单元格纯文本：仅 credit_known 时展示，供 Vue 插值使用（QA D7）。 */
 export function reqCreditText(e: RequestRow): string {
   if (!e || !e.credit_known) return '—'
   const value = Number(e.credit)
   return Number.isFinite(value) ? String(Number(value.toFixed(2))) : '—'
-}
-
-/** 积分扣除单元格：credit_known 才展示。 */
-export function reqCreditCell(e: RequestRow): string {
-  if (!e || !e.credit_known) return '<span class="muted">—</span>'
-  const value = Number(e.credit)
-  return Number.isFinite(value) ? String(Number(value.toFixed(2))) : '<span class="muted">—</span>'
-}
-
-export interface RateLimitRow {
-  model?: string
-  kind?: string
-  reset_at?: string
-  until?: string
-  [key: string]: unknown
-}
-
-export interface RateLimitMeta {
-  model: string
-  kind: string
-  detail: string
-  title: string
-}
-
-/** 限流元信息：上游 reset_at / 网关 until / 无时间三形态。 */
-export function rateLimitMeta(row: RateLimitRow, now: number): RateLimitMeta {
-  const model = String((row && row.model) || '未知模型')
-  const kind = String((row && row.kind) || 'rate_limit')
-  const resetAt = parseAPITime(row && row.reset_at)
-  const until = parseAPITime(row && row.until)
-  const deadline = resetAt || until
-  const remaining = deadline > now ? Math.round((deadline - now) / 1000) : 0
-  if (kind === 'model_unavailable') {
-    return {
-      model,
-      kind,
-      detail: remaining ? '预计 ' + dur(remaining) + ' 后重试' : '等待重新探测',
-      title: model + '\n模型当前不可用' + (deadline ? '\n最早重试：' + fmtLocalDateTime(deadline) : ''),
-    }
-  }
-  let detail = resetAt
-    ? '预计 ' + fmtLocalDateTime(resetAt) + ' 解封' + (remaining ? '（剩余 ' + dur(remaining) + '）' : '')
-    : (until ? '预计 ' + fmtLocalDateTime(until) + ' 恢复（剩余 ' + dur(remaining) + '）' : '预计解封时间未知')
-  const title = [model, resetAt ? '上游重置：' + fmtLocalDateTime(resetAt) : '上游重置：时间未知']
-  if (until && resetAt && until < resetAt) {
-    detail += ' · 网关最快 ' + dur(Math.max(0, Math.round((until - now) / 1000))) + ' 后重试'
-    title.push('网关最早重试：' + fmtLocalDateTime(until))
-  }
-  return { model, kind, detail, title: title.join('\n') }
 }

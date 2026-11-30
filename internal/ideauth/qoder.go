@@ -126,10 +126,9 @@ type QoderUser struct {
 }
 
 const (
-	qoderAuthFile    = "auth.v1.dat"
-	qoderOverlayFile = "auth-profile-overlays.v1.dat"
-	qoderMachineID   = "auth.machine-id"
-	qoderMagic       = "v10"
+	qoderAuthFile  = "auth.v1.dat"
+	qoderMachineID = "auth.machine-id"
+	qoderMagic     = "v10"
 )
 
 // Qoder realm 取值：cn = 国内版，intl = 国际版。
@@ -235,11 +234,6 @@ func qoderMachineIDInDir(dir string) (string, error) {
 	return string(trimSpace(b)), nil
 }
 
-// QoderDeviceID 从 qoder-data.v1.json 读取 deviceId（自动探测客户端目录）。
-func QoderDeviceID() (string, error) {
-	return qoderDeviceIDInDir(QoderDataDir())
-}
-
 // qoderDeviceIDInDir 读取指定客户端目录的 deviceId。
 func qoderDeviceIDInDir(dir string) (string, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "qoder-data.v1.json"))
@@ -254,7 +248,8 @@ func qoderDeviceIDInDir(dir string) (string, error) {
 // ⚠️ 注意这是**主文件**（主账号）的 scope，不是「当前登录的那个号」的 scope ——
 // 客户端把主账号的数据放在主文件里，其余账号的数据放在 qoder-data.v1.ext.json 的
 // accounts 映射里（键就是各账号的 scope）。号池要存某个账号自己的 scope，
-// 要用 QoderAccountScope（按服务端 runtime id 交叉验证，见 qoder_scope_owner.go）。
+// 要用 qoderAccountScopeByRuntimeInDir（按服务端 runtime id 交叉验证，见
+// qoder_scope_owner.go）。
 //
 // 另外：scope **不是**每日额度的分组键（实测两个 scope 不同的号共享同一份额度，
 // 见 QoderQuotaGroupKey）。

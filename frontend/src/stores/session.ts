@@ -60,11 +60,7 @@ export const useSessionStore = defineStore('session', () => {
   return {
     apiKey,
     keyDialogOpen,
-    hasKey,
     setKey,
-    clearKey,
-    openKeyDialog,
-    closeKeyDialog,
     installKeyRequiredListener,
   }
 })

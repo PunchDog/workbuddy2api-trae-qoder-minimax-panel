@@ -84,26 +84,6 @@ func WorkBuddyAuthFileForUID(uid string) string {
 	return fallback
 }
 
-// ListWorkBuddyAuthSessions 返回 auth 目录里的 (uid, path) 列表。
-func ListWorkBuddyAuthSessions() map[string]string {
-	out := map[string]string{}
-	entries, err := os.ReadDir(workBuddyAuthDir())
-	if err != nil {
-		return out
-	}
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasSuffix(name, ".info") || strings.Contains(name, ".observation.") {
-			continue
-		}
-		p := filepath.Join(workBuddyAuthDir(), name)
-		if uid := workBuddyAuthFileUID(p); uid != "" {
-			out[uid] = p
-		}
-	}
-	return out
-}
-
 // captureWorkBuddyAuthFile 把 uid 对应的会话文件原文填入快照，
 // 始终以当前主会话文件为准（token 会随客户端刷新而更新）。返回是否发生变化。
 func captureWorkBuddyAuthFile(snap *WorkBuddySnapshot) bool {

@@ -1,8 +1,7 @@
 /*
  * packages.ts —— 积分包分组/到期聚合纯函数移植。
- * 现役 pkDetailGroups / summarizeCreditDays / expBatches / renderExpiry 排序。
- * 对照 Go TestAppJSDetailGroups / ExpirySummary / ExpirySortedByExpiry /
- * ExpirySnapshotRenders，证据见 frontend/tests/packages.test.ts。
+ * 现役 pkDetailGroups / expBatches / sortByExpiry 与 IDE 平台积分卡。
+ * 对照 Go TestAppJSDetailGroups / ExpirySortedByExpiry，证据见 frontend/tests/packages.test.ts。
  */
 
 export interface CreditPack {
@@ -65,11 +64,6 @@ export const PK_DEFAULT_DETAIL_LIMIT = 5
 export function pkDetailLimitValue(raw: unknown): number {
   const n = Number(raw)
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : PK_DEFAULT_DETAIL_LIMIT
-}
-
-export function pkDetailLimit(cfg: unknown): number {
-  const c = cfg as { panel?: { package_detail_limit?: number } } | null
-  return pkDetailLimitValue(c && c.panel && c.panel.package_detail_limit)
 }
 
 /** 到期毫秒：优先 expires_at 数值；否则解析 end_time（本地 +08:00 兜底）。 */
@@ -186,51 +180,6 @@ export function pkDayKey(ms: number): string {
   // Intl 在部分环境返回中文月名，统一取数字。
   const norm = (v: string): string => v.replace(/[年月]/g, '').replace(/[^\d]/g, '')
   return get('year') + '-' + norm(get('month')).padStart(2, '0') + '-' + norm(get('day')).padStart(2, '0')
-}
-
-export interface ExpiryDayRow {
-  key: string
-  expiresAt: number
-  credits: number
-  days: number
-  segments: CreditSegment[]
-}
-
-/** 按到期日归并（非剩余天数）：每天一行，从近到远；查询失败计入 unavailable。 */
-export function summarizeCreditDays(list: PackAccount[], now: number): {
-  rows: ExpiryDayRow[]
-  accountCount: number
-  unavailable: number
-} {
-  const buckets = new Map<string, ExpiryDayRow>()
-  let unavailable = 0
-  for (const a of list || []) {
-    if (a.error || !Number.isFinite(Number(a.remain))) {
-      unavailable += 1
-      continue
-    }
-    for (const segment of pkAccountSegments(a, now)) {
-      if (segment.days == null || segment.expiresAt == null) continue
-      const key = pkDayKey(segment.expiresAt)
-      let row = buckets.get(key)
-      if (!row) {
-        row = { key, expiresAt: segment.expiresAt, credits: 0, days: 0, segments: [] }
-        buckets.set(key, row)
-      }
-      row.credits += segment.amount
-      row.segments.push(segment)
-      if (segment.expiresAt < row.expiresAt) row.expiresAt = segment.expiresAt
-    }
-  }
-  const rows = [...buckets.values()].sort((a, b) => a.expiresAt - b.expiresAt)
-  for (const row of rows) {
-    row.days = Math.max(0, Math.ceil((row.expiresAt - now) / 86400000))
-    row.segments.sort((a, b) =>
-      (a.expiresAt || Infinity) - (b.expiresAt || Infinity) ||
-      a.accountName.localeCompare(b.accountName) ||
-      a.source.localeCompare(b.source))
-  }
-  return { rows, accountCount: (list || []).length, unavailable }
 }
 
 /** 同到期日按面额降序（正余额包挑默认展示项）；正/已用完分组聚合。 */
@@ -404,27 +353,4 @@ export function qoderCreditCards(
       sub: base.sub + ' · ' + tier + (a.current ? ' · 当前' : ''),
     }
   })
-}
-
-/** 快照到期排序：用 overview 的 credits_earliest_expiry，无信息者排最后。 */
-export function sortByExpirySnapshot(list: PackAccount[]): PackAccount[] {
-  const keyed = list.map((a) => {
-    let key: number | null = null
-    let ms = 0
-    if (a.credits_earliest_expiry) {
-      const t = new Date(a.credits_earliest_expiry)
-      if (!Number.isNaN(t.getTime())) {
-        ms = t.getTime()
-        key = ms
-      }
-    }
-    return { a, key, ms }
-  })
-  keyed.sort((x, y) => {
-    if (x.key === null && y.key === null) return 0
-    if (x.key === null) return 1
-    if (y.key === null) return -1
-    return (x.key as number) - (y.key as number)
-  })
-  return keyed.map(({ a }) => a)
 }

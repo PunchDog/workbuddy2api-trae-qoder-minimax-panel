@@ -131,7 +131,7 @@ import StatusTag from '@/components/StatusTag.vue'
 import QuotaSummaryCards from '@/components/QuotaSummaryCards.vue'
 import AddAccountDialog from '@/dialogs/AddAccountDialog.vue'
 import { cacheRateText, fmtCredit, fmtTok, identLabel } from '@/utils/format'
-import { isWorkBuddyRealm } from '@/utils/credits'
+import { isWorkBuddyRealm, wbCreditTotal } from '@/utils/credits'
 import { QD_PHASE_ORDER, qdBucketView, qdCounts, qdPhaseText, type QdBucketView, type QoderBatch } from '@/utils/qoder'
 
 /**
@@ -286,7 +286,7 @@ const platforms = computed<PlatformVm[]>(() => {
     if (key === 'workbuddy') {
       return {
         key, label, glyph, count: wbList.length,
-        credits: fmtCredit(wbList.reduce((s, a) => s + Number(a.credits || 0), 0)),
+        credits: fmtCredit(wbCreditTotal(wbList)),
         sub: wbChecked ? '今日已签到' : '待签到',
         status: wbChecked ? '已签到' : '正常', paused: false, checked: wbChecked,
       }

@@ -322,10 +322,8 @@ func hashIndex(key string, n int) int {
 // snake_case 优先级高于 camelCase（同值不同名命中同一对话时返回相同值，天然不混用）。
 //
 // 第 5 项 prompt_cache_key：pi-ai 驱动的客户端（dsh 等）把会话 ID 放在这个 OpenAI
-// 前缀缓存字段里（而非 conversation_id），网关在 upstream 侧本就认它（见
-// InjectPromptCacheKey 优先级 1：客户端自带则原值保留）。纳入识别后，这类客户端
-// 无需改配置即可命中粘性。置于显式会话键之后、派生键之前，绝不抢占 conversation
-// 维度的优先级。
+// 前缀缓存字段里（而非 conversation_id）。纳入识别后，这类客户端无需改配置即可
+// 命中粘性。置于显式会话键之后、派生键之前，绝不抢占 conversation 维度的优先级。
 //
 // 派生键的 user_id 抑制（P1-anti-monopoly 契约在 fallback 路径的延伸）：body 携带
 // metadata.user_id 或顶层 user_id 时**不派生**。ExtractKey 有意剔除 user_id 作粘性键

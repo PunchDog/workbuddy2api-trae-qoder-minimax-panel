@@ -22,11 +22,10 @@ import (
 )
 
 const (
-	recentLimit     = 100
-	defaultFileMax  = int64(16 << 20)
-	defaultQueue    = 1024
-	defaultReadMax  = 1000
-	archiveFileGlob = "requests-*.jsonl"
+	recentLimit    = 100
+	defaultFileMax = int64(16 << 20)
+	defaultQueue   = 1024
+	defaultReadMax = 1000
 )
 
 // NewRequestID 生成不含用户信息的本地请求 ID。
@@ -80,8 +79,8 @@ type Event struct {
 	HasCredit        bool      `json:"credit_known"`
 	// CacheHitTokens / CacheMissTokens 上游前缀缓存命中/未命中 token（issue #92）。
 	// 上游未回该维度时两者皆零值省略；hit=0 + miss>0 即整段未命中。
-	CacheHitTokens  int64  `json:"cache_hit_tokens,omitempty"`
-	CacheMissTokens int64  `json:"cache_miss_tokens,omitempty"`
+	CacheHitTokens  int64 `json:"cache_hit_tokens,omitempty"`
+	CacheMissTokens int64 `json:"cache_miss_tokens,omitempty"`
 	// Stream 是否流式响应（非 chat 路径恒 false）。
 	Stream bool `json:"stream"`
 	// BodyBytes 入站请求体字节数：判断「解析开销是否值得优化」的量级依据。

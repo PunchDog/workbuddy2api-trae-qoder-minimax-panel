@@ -234,35 +234,12 @@ func (p *Pool) pick(tried map[string]bool, reqModel, realm string) *auth.Auth {
 	return e.a
 }
 
-// floorBlockedForModel 积分保底拦截判定（pick 普通轮换与 PickByUIDForModel 粘性
-// 路径的单一事实来源）：floor>0 且账号触底（credits < floor）且该模型**收费**
-// 时为真。
-//
-// 收费判据两级（任一成立即判收费 → 拦）：
-//  1. 本地实测台账（e.modelCostOf）：该号在该模型上实测 cost>0（tier 2）。
-//  2. 上游目录倍率（p.modelRateOf）：本地无观测/观测过期（tier 1）时的兜底。
-//     只看实测会让「无观测」恒等于「放行」——而高价新模型恰恰全池无观测
-//     （kimi-k3-1 实案：x1.62、223 分/百万 token，两笔打穿 100 分的号并触发
-//     硬冷却到次日 04:00）。倍率由上游随模型目录下发，请求前即已知，不必付学费。
-//
-// 不拦的情形：
-//   - 模型免费：本地实测 cost<=0（tier 0），或目录倍率为 0/"0.00"。保底的目的
-//     正是「留余额给免费模型用」——但若账号已归零，上游仍会 402（余额门禁是
-//     账号级的，与模型无关），此时由 ErrHardCredit 冷却承接，与本判定无关。
-//   - 模型倍率未知（台账无观测且目录未下发该模型）：无法判收费，按放行处理。
-//     这是有意的保守选择——目录未覆盖的模型多为内部/别名模型，拦了会让号
-//     永久失联；风险由「未知」本身承担，但已知收费的一律拦。
-//   - model 为空（无模型上下文）不拦：无成本维度，floor 无从判收费。
-//
-// 余额用本地插值口径（签到权威值 - 每笔 usage.credit 实扣，见 NoteModelCost）：
-// 只会偏低不会偏高（官方对账延迟方向安全），正是保底需要的安全方向。
+// floorBlockedForRealmModel 执行积分保底拦截判定：floor>0 且账号触底
+// （credits < floor）且该模型收费时为真。倍率按 (realm, 模型) 分桶，
+// 同名模型在 CN / global 两域倍率可不同；realm 为空时按倍率表的空域键查。
+// 本地实测台账优先，缺失时用上游目录倍率兜底；未知倍率按放行处理。
+// 余额用本地插值口径（签到权威值 - 每笔 usage.credit 实扣，见 NoteModelCost）。
 // 调用方必须已持有 p.mu（读 e.credits / e.modelCost / p.modelRateOf）。
-func (p *Pool) floorBlockedForModel(e *entry, model string, now time.Time) bool {
-	return p.floorBlockedForRealmModel(e, model, "", now)
-}
-
-// floorBlockedForRealmModel 同上，但带 realm 上下文（倍率按 (realm, 模型) 分桶，
-// 同名模型在 CN / global 两域倍率可不同）。realm 为空时按倍率表的空域键查。
 func (p *Pool) floorBlockedForRealmModel(e *entry, model, realm string, now time.Time) bool {
 	if p.creditFloor <= 0 || model == "" || e.credits >= p.creditFloor {
 		return false

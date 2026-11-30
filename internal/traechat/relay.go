@@ -135,16 +135,6 @@ func FlattenQuery(messages []Message) string {
 	return string(raw)
 }
 
-// LastUserText 取最后一条 user 消息的文本（供上游 session_title 等场景）。
-func LastUserText(messages []Message) string {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if strings.EqualFold(messages[i].Role, "user") {
-			return textOfContent(messages[i].Content)
-		}
-	}
-	return ""
-}
-
 // ── 出站（OpenAI）响应模型 ────────────────────────────────────────────────
 
 // Delta OpenAI 流式增量。
@@ -204,9 +194,9 @@ type doneEvent struct {
 }
 
 type metadataEvent struct {
-	TurnID   string `json:"turn_id"`
+	TurnID    string `json:"turn_id"`
 	MessageID string `json:"message_id"`
-	Status   string `json:"status"`
+	Status    string `json:"status"`
 }
 
 type errorEvent struct {

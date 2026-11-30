@@ -11,7 +11,7 @@ const props = withDefaults(defineProps<{
   tone?: string
 }>(), { tone: '' })
 
-const OK_WORDS = ['成功', '已完成', '健康', '已领取', '已签到', '正常', '完成（已验证）', 'done', 'ok', 'success', 'verified', 'ok', 'claimed', 'healthy']
+const OK_WORDS = ['成功', '已完成', '健康', '已领取', '已签到', '正常', '完成（已验证）', 'done', 'ok', 'success', 'verified', 'claimed', 'healthy']
 const WARN_WORDS = ['警告', '偏低', '冷却', '部分完成', '未证实', '跳过', '需手动', '预警', 'warn', 'partial', 'unverified', 'skipped', 'manual', 'cooling', 'pending']
 const BAD_WORDS = ['失败', '错误', '异常', '过期', '禁用', '中断', '需重新登录', '查询失败', 'bad', 'error', 'failed', 'expired', 'disabled', 'interrupted', 'blocked']
 

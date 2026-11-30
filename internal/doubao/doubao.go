@@ -35,7 +35,6 @@ import (
 // 活动页与客户端 UA（UA 必须带 SamanthaDoubao/ 才能过「仅限电脑版客户端」校验）。
 const (
 	ActivityURL = "https://www.doubao.com/pc/agent-explore"
-	HomeURL     = "https://www.doubao.com/"
 	ClientUA    = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/2.33.3"
 )
 
@@ -210,20 +209,6 @@ func Get(id string) *Account {
 		}
 	}
 	return nil
-}
-
-// CookieHeader 把账号的 Cookie 拼成请求头形态（诊断用）。
-func CookieHeader(cookies map[string]string) string {
-	keys := make([]string, 0, len(cookies))
-	for k := range cookies {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	parts := make([]string, 0, len(keys))
-	for _, k := range keys {
-		parts = append(parts, k+"="+cookies[k])
-	}
-	return strings.Join(parts, "; ")
 }
 
 // HasClient 判断本机是否安装了豆包客户端（凭据目录存在即认为安装）。

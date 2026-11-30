@@ -9,6 +9,3 @@ import "time"
 func discoverClientExe(imageNames []string) string { return "" }
 
 func scanDrivesForExe(imageNames []string, maxDepth int, budget time.Duration) string { return "" }
-
-// ResetClientScanCache 清空发现缓存（非 Windows 无缓存，留空实现）。
-func ResetClientScanCache() {}

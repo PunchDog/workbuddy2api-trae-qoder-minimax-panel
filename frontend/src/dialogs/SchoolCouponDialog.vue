@@ -35,7 +35,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { Dialog as TDialog, Button as TButton } from 'tdesign-vue-next'
 import { api } from '@/api/client'
 import StatusTag from '@/components/StatusTag.vue'
@@ -104,7 +104,6 @@ async function copy(code: string): Promise<void> {
 }
 
 watch(() => props.visible, (v) => { if (v && !loaded.value) void load() })
-onMounted(() => { if (props.visible) void load() })
 </script>
 
 <style scoped>

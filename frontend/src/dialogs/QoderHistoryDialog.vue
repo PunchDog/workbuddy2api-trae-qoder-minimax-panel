@@ -18,7 +18,7 @@ import { caTime } from '@/utils/format'
 
 /** Qoder 领取历史弹窗（C-QD-LEDGER@1）：消费 ide/qoder/claim_history。 */
 const props = defineProps<{ visible: boolean }>()
-const emit = defineEmits<{ 'update:visible': [value: boolean] }>()
+defineEmits<{ 'update:visible': [value: boolean] }>()
 
 const rows = ref<Array<Record<string, unknown>>>([])
 const columns = [

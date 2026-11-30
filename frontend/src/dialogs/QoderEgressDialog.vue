@@ -68,7 +68,7 @@ interface EgressProfile {
 
 /** Qoder 设备/出口弹窗（C-QD-API@1）：读 profiles + 写单账号配置（QA D5）。 */
 const props = defineProps<{ visible: boolean }>()
-const emit = defineEmits<{ 'update:visible': [value: boolean] }>()
+defineEmits<{ 'update:visible': [value: boolean] }>()
 
 const loading = ref(false)
 const saving = ref(false)

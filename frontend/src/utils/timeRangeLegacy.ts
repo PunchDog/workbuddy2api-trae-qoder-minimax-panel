@@ -1,9 +1,6 @@
 /*
- * timeRangeLegacy.ts —— 现役用量/日志时间范围控件的查询参数映射移植。
- * 与 T03 useTimeRange（顶栏 today/yesterday/...）是两套口径，互不替代：
- * 这里对应 app.js 的 TRANGE_PRESETS（今天 / 24 / 72 / 168 / 720 / 0 / custom）。
- * 边界（D7）：这里是用量/日志/统计端点唯一实际生效的口径；顶栏 6 键状态（panel.timeRange）
- * 不参与本模块的查询参数映射。合并两套需在保持 TestAppJSTimeRangeQuery 断言的前提下另立需求。
+ * timeRangeLegacy.ts —— 现役用量/日志时间范围控件的查询参数映射。
+ * 对应 app.js 的 TRANGE_PRESETS（今天 / 24 / 72 / 168 / 720 / 0 / custom）。
  * 对照 Go TestAppJSTimeRangeQuery，证据见 frontend/tests/timeRangeLegacy.test.ts。
  */
 
@@ -28,30 +25,6 @@ export function trangeMidnight(now: Date = new Date()): Date {
   const d = new Date(now.getTime())
   d.setHours(0, 0, 0, 0)
   return d
-}
-
-export function defaultTrangeState(now: Date = new Date()): TrangeState {
-  return { preset: TRANGE_DEFAULT, from: trangeMidnight(now), to: new Date(now.getTime()) }
-}
-
-const pad2 = (n: number): string => String(n).padStart(2, '0')
-
-/** 自定义区间显示文案。 */
-export function customLabel(st: TrangeState): string {
-  if (!st.from && !st.to) return '自定义'
-  const f = (d: Date | null): string => d
-    ? (d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())
-    : '…'
-  return f(st.from) + ' → ' + f(st.to)
-}
-
-/** 人读口径标签。 */
-export function trangeLabel(st: TrangeState): string {
-  if (st.preset !== 'custom') {
-    const found = TRANGE_PRESETS.find((p) => p[0] === st.preset)
-    return found ? found[1] : ''
-  }
-  return customLabel(st)
 }
 
 /**

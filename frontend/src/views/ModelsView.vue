@@ -120,7 +120,7 @@ import { usePanelStore } from '@/stores/panel'
 import KpiCard from '@/components/KpiCard.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { fmtModelRate, fmtTok, clockShort } from '@/utils/format'
-import { filterModels, formatRate, mdRawId, mdRateValue, type ModelFilter } from '@/utils/models'
+import { filterModels, formatRate, mdRawId, type ModelFilter } from '@/utils/models'
 
 /** 模型与档位：模型表 + 实时锁池(model_queue) + 实测标注(model_probes) + Trae 限额。 */
 const LOCK_STATE_TEXT: Record<string, string> = {

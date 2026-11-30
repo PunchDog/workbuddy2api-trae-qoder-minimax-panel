@@ -35,7 +35,6 @@ import (
 	"math/big"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/linguo2625469/workbuddy2api-panel/internal/upstream"
 )
@@ -65,16 +64,16 @@ const (
 // 解析失败（实测只活下来 1 个）。因此这里统一按 map[string]any 解析后再取值，
 // 原始对象保留在 raw 里供创建会话时原样回传 custom_model。
 type ModelInfo struct {
-	Name            string
-	DisplayName     string
-	ConfigSource    int
-	ContextWindow   int64
-	Multimodal      bool
-	IsPreset        bool
-	IsDefault       bool
-	IsBeta          bool
-	IsNew           bool
-	Features        string
+	Name          string
+	DisplayName   string
+	ConfigSource  int
+	ContextWindow int64
+	Multimodal    bool
+	IsPreset      bool
+	IsDefault     bool
+	IsBeta        bool
+	IsNew         bool
+	Features      string
 	// ConsumptionRate 消耗倍率（features.consumption_rate.data.rate，如 0.8）。
 	// 0 表示上游未下发（不参与倍率过滤）。
 	ConsumptionRate float64
@@ -268,7 +267,7 @@ type modelsResponse struct {
 	Code int `json:"code"`
 	Data struct {
 		List []struct {
-			Function string          `json:"function"`
+			Function string            `json:"function"`
 			Models   []json.RawMessage `json:"models"`
 		} `json:"list"`
 	} `json:"data"`
@@ -310,17 +309,17 @@ func (c *Client) Models(jwt string) (agent []ModelInfo, work []ModelInfo, err er
 				continue
 			}
 			m := ModelInfo{
-				Name:         name,
-				DisplayName:  strOr(obj["display_name"], name),
-				ConfigSource: intOr(obj["config_source"], 1),
-				Multimodal:   boolOf(obj["multimodal"]),
-				IsPreset:     boolOf(obj["is_preset"]),
-				IsDefault:    boolOf(obj["is_default"]),
-				IsBeta:       boolOf(obj["is_beta"]),
-				IsNew:        boolOf(obj["is_new"]),
-				Features:     strOr(obj["features"], ""),
+				Name:          name,
+				DisplayName:   strOr(obj["display_name"], name),
+				ConfigSource:  intOr(obj["config_source"], 1),
+				Multimodal:    boolOf(obj["multimodal"]),
+				IsPreset:      boolOf(obj["is_preset"]),
+				IsDefault:     boolOf(obj["is_default"]),
+				IsBeta:        boolOf(obj["is_beta"]),
+				IsNew:         boolOf(obj["is_new"]),
+				Features:      strOr(obj["features"], ""),
 				ContextWindow: ctxTokensOf(obj["context_window_tokens"]),
-				raw:          obj,
+				raw:           obj,
 			}
 			if r, ok := consumptionRateOf(m.Features); ok {
 				m.ConsumptionRate = r
@@ -385,15 +384,15 @@ func boolOf(v any) bool {
 
 // CreateRequest 创建一次 Trae 会话所需的全部入参。
 type CreateRequest struct {
-	JWT         string
-	UserID      string
-	DeviceID    string
-	Model       ModelInfo
-	AgentType   string // 空 = solo_agent_remote
-	Query       string // 已 flatten 的 parts JSON
-	ChatMode    string // "code" / "work"
-	SessionKey  string // 稳定会话键（biz_session_id）
-	MaxTokens   int64  // >0 写入 max_tokens
+	JWT        string
+	UserID     string
+	DeviceID   string
+	Model      ModelInfo
+	AgentType  string // 空 = solo_agent_remote
+	Query      string // 已 flatten 的 parts JSON
+	ChatMode   string // "code" / "work"
+	SessionKey string // 稳定会话键（biz_session_id）
+	MaxTokens  int64  // >0 写入 max_tokens
 }
 
 type createResponse struct {
@@ -443,17 +442,17 @@ func (c *Client) CreateSession(req CreateRequest) (sessionID, messageID string, 
 	}
 
 	initial := map[string]any{
-		"chat_session_id":         "",
-		"content":                 []any{},
-		"query":                   req.Query,
-		"model_name":              name,
-		"agent_type":              agent,
-		"agent_id":                agent,
+		"chat_session_id":          "",
+		"content":                  []any{},
+		"query":                    req.Query,
+		"model_name":               name,
+		"agent_type":               agent,
+		"agent_id":                 agent,
 		"model_selection_strategy": "manual",
-		"model_config_source":     intOr(cm["config_source"], 1),
-		"model_is_preset":         true,
-		"model_provider":          strOr(cm["provider"], ""),
-		"custom_model":            cm,
+		"model_config_source":      intOr(cm["config_source"], 1),
+		"model_is_preset":          true,
+		"model_provider":           strOr(cm["provider"], ""),
+		"custom_model":             cm,
 		"common_params": c.commonParams(
 			req.UserID, req.DeviceID, req.SessionKey, req.ChatMode),
 	}
@@ -652,6 +651,3 @@ func strOr(v any, def string) string {
 	}
 	return def
 }
-
-// timeoutHint 暴露给上层的建议超时（Remote 首帧可能排队数十秒）。
-const timeoutHint = 120 * time.Second

@@ -28,9 +28,6 @@ import (
 	"github.com/linguo2625469/workbuddy2api-panel/internal/ideauth"
 )
 
-// apiCacheTTL 读接口缓存的默认有效期。
-const apiCacheTTL = 15 * time.Second
-
 // apiCacheTTLIDE IDE 号池读接口的缓存有效期（更长）。
 //
 // 为什么更长：这几个接口一次要打上游（实测 qoder/checkin-status 4.1s），

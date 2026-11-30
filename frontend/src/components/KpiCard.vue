@@ -1,9 +1,8 @@
 <template>
-  <div class="wb-kpi" :class="tone ? 'tone-' + tone : ''" :title="tip || undefined">
+  <div class="wb-kpi" :class="tone ? 'tone-' + tone : ''">
     <div class="wb-kpi-k">{{ label }}</div>
     <div class="wb-kpi-v">{{ value }}</div>
     <div v-if="sub" class="wb-kpi-s">{{ sub }}</div>
-    <div v-if="bar != null" class="wb-kpi-bar" :style="{ width: clampBar(bar) + '%' }" />
     <slot />
   </div>
 </template>
@@ -14,17 +13,9 @@ withDefaults(defineProps<{
   label: string
   value: string | number
   sub?: string
-  tip?: string
   /** ok | warn | bad | accent —— 语义色轨 */
   tone?: string
-  /** 0–100 构成条；不传则不渲染 */
-  bar?: number
 }>(), { tone: '' })
-
-function clampBar(v: number): number {
-  const n = Number(v) || 0
-  return Math.max(0, Math.min(100, n))
-}
 </script>
 
 <style scoped>
@@ -50,10 +41,4 @@ function clampBar(v: number): number {
   margin-top: 2px;
 }
 .wb-kpi-s { color: var(--ink-3); font-size: 12px; margin-top: 2px; }
-.wb-kpi-bar {
-  height: 3px;
-  margin-top: 8px;
-  background: var(--accent);
-  border-radius: 2px;
-}
 </style>

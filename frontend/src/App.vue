@@ -1,5 +1,5 @@
 <template>
-  <TConfigProvider :global-config="globalConfig">
+  <TConfigProvider>
     <div class="wb-shell">
       <!-- 品牌区：与左侧导航同宽，顶栏起点 -->
       <div class="wb-brand">
@@ -27,7 +27,7 @@
         </TButton>
       </header>
 
-      <!-- 左侧导航：8 项独立视图（积分构成独立，无 tab 合并） -->
+      <!-- 左侧导航：9 项独立视图（积分构成独立，无 tab 合并） -->
       <nav class="wb-nav" aria-label="主导航">
         <button
           v-for="item in NAV_ITEMS"
@@ -73,7 +73,7 @@ import { TIME_RANGES, type TimeRangeKey } from '@/composables/useTimeRange'
 import { useTheme, type ThemeMode } from '@/composables/useTheme'
 import { useBuildFingerprint } from '@/composables/useBuildFingerprint'
 
-// 8 个独立导航视图：默认 #checkin。
+// 9 个独立导航视图：默认 #checkin。
 import CheckinView from '@/views/CheckinView.vue'
 import UsageView from '@/views/UsageView.vue'
 import PackagesView from '@/views/PackagesView.vue'
@@ -86,13 +86,10 @@ import LogsView from '@/views/LogsView.vue'
 import ApiKeyDialog from '@/dialogs/ApiKeyDialog.vue'
 import BuildMismatchDialog from '@/dialogs/BuildMismatchDialog.vue'
 
-/** 布局壳 + hash 路由出口 + 全局浮层；8 个视图各自独立。 */
+/** 布局壳 + hash 路由出口 + 全局浮层；9 个视图各自独立。 */
 const panel = usePanelStore()
 const session = useSessionStore()
 const theme = useTheme()
-
-/** 色值来自 tokens.css，globalConfig 只声明 tdesign 默认前缀，不写死任何颜色。 */
-const globalConfig = {}
 
 const VIEW_COMPONENTS: Record<ViewKey, Component> = {
   checkin: CheckinView,
@@ -130,7 +127,7 @@ const {
   stop: stopBuildProbe,
 } = useBuildFingerprint()
 
-/** 8 项独立导航：当前视图即高亮项。 */
+/** 9 项独立导航：当前视图即高亮项。 */
 function isNavActive(key: ViewKey): boolean {
   return panel.currentView === key
 }

@@ -786,10 +786,10 @@ func (c *Client) chatBase(a *auth.Auth) string {
 // realm 为账号 Realm()（cn/global），供 efforts 缓存分桶（跨域 effort 集合不互相污染）。
 // consoleSystem=true 时追加 global 域的兜底 system（原 ensureConsoleSystem 独立一段）。
 //
-// 一次 unmarshal → 按原顺序跑三段 obj 级变换 → 一次 marshal。此前三段各自 parse+marshal，
-// 2.4MB body 实测每轮转尝试多花 ~18ms、多产 ~19MB 垃圾（见 prepare_bench_test.go）。
-// 坏 body 原样返回，与三个字节级 API 同口径。
-func (c *Client) prepareBody(body []byte, realm, uid, conversationID string, consoleSystem bool) []byte {
+// 一次 unmarshal → 按原顺序跑请求体变换与可选 system 兜底 → 一次 marshal。
+// 此前两段各自 parse+marshal，2.4MB body 实测每轮转尝试多花 ~18ms、多产 ~19MB
+// 垃圾（见 prepare_bench_test.go）。坏 body 原样返回，与字节级 API 同口径。
+func (c *Client) prepareBody(body []byte, realm string, consoleSystem bool) []byte {
 	if len(body) == 0 {
 		return body
 	}
@@ -805,9 +805,6 @@ func (c *Client) prepareBody(body []byte, realm, uid, conversationID string, con
 		return body
 	}
 	prepareBodyObj(obj, c.SanitizeFingerprints.Load(), efforts, defs)
-	// prompt_cache_key 注入（P0 费用优化，费用降 ~17×）：按账号隔离的稳定缓存键，
-	// 让同一客户端对同一账号的连续请求命中上游前缀缓存。
-	injectPromptCacheKeyObj(obj, uid, conversationID)
 	if consoleSystem {
 		ensureConsoleSystemObj(obj)
 	}
@@ -1058,7 +1055,7 @@ func (c *Client) ChatStreamContext(ctx context.Context, a *auth.Auth, body []byt
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	prepared := c.prepareBody(body, a.Realm(), a.UID, meta.ConversationID, c.globalOn(a))
+	prepared := c.prepareBody(body, a.Realm(), c.globalOn(a))
 	// reqCtx 的 cancel 在每个出口显式调用（Do 失败 / ≥400 / 成功分支移交 monitorBody），
 	// 循环本身各分支必 return——无循环尾兜底代码（此前外层 var cancel 从未赋值 +
 	// 尾部不可达 cancel() 是潜伏 nil-panic，已删；chatPaths 恒非空由构造保证）。

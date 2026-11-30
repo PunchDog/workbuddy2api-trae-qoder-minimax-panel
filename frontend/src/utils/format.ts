@@ -2,8 +2,7 @@
  * format.ts —— 旧 app.js 纯格式化函数的 TypeScript 移植。
  *
  * 行为由 frontend/tests/format.test.ts 对照旧版 caTime / credit / requestLog
- * 断言锁定。旧前端 archive/panel-legacy-v1/ 及 Go 侧 legacy 测试已在 QA
- * 验收通过后经用户拍板删除。所有函数无副作用、可注入 Date，便于稳定单测。
+ * 断言锁定。所有函数无副作用、可注入 Date，便于稳定单测。
  */
 
 /** HTML 转义，与现役 esc() 一致。 */
@@ -14,17 +13,6 @@ export function esc(value: unknown): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
-}
-
-/** 相对时间文案。nowMs 可注入。 */
-export function ago(iso: string, nowMs: number = Date.now()): string {
-  if (!iso || iso.startsWith('0001-')) return '—'
-  const sec = (nowMs - new Date(iso).getTime()) / 1000
-  if (sec < 0) return '刚刚'
-  if (sec < 60) return Math.floor(sec) + ' 秒前'
-  if (sec < 3600) return Math.floor(sec / 60) + ' 分钟前'
-  if (sec < 86400) return Math.floor(sec / 3600) + ' 小时前'
-  return Math.floor(sec / 86400) + ' 天前'
 }
 
 /** 秒 → 「2时00分 / 1时00分 / 30秒」。 */
@@ -113,28 +101,6 @@ export function cacheRateText(hit: unknown, miss: unknown): string {
   const total = h + m
   if (!total) return '—'
   return String(Math.round((h / total) * 1000) / 10) + '%'
-}
-
-/** 字节展示。 */
-export function fmtBytes(bytes: unknown): string {
-  const n = Number(bytes || 0)
-  if (n < 1024) return n + ' B'
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB'
-  return (n / 1024 / 1024).toFixed(1) + ' MB'
-}
-
-/** token 计数展示；空/非法/负 → —。 */
-export function formatTokenCount(tokens: unknown): string {
-  if (tokens == null || tokens === '') return '—'
-  const n = Number(tokens)
-  if (!Number.isFinite(n) || n < 0) return '—'
-  if (n < 1000) return String(Math.round(n))
-  const units: Array<[string, number]> = [['k', 1e3], ['m', 1e6], ['b', 1e9]]
-  let unit = units[0]
-  for (const candidate of units) {
-    if (n >= candidate[1]) unit = candidate
-  }
-  return trimFixed((n / unit[1]).toFixed(2)) + ' ' + unit[0]
 }
 
 /** 百分比展示（UsageView/CheckinView 共用口径）：一位小数 + %；非有限值 → —。 */

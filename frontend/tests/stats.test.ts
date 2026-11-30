@@ -1,8 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type {
   BreakdownItem,
   HeatmapCoverage,
-  StatsMetric,
   TimeseriesCoverage,
   TimeseriesPoint,
 } from '../src/api/types'
@@ -25,7 +24,7 @@ import {
   trendOption,
   trendTooltipText,
 } from '../src/utils/statsCharts'
-import { statsParams, statsRangeFromState } from '../src/api/stats'
+import { statsRangeFromState } from '../src/api/stats'
 import type { TrangeState } from '../src/utils/timeRangeLegacy'
 
 /** J7 后 statsCharts 只保留纯函数，测试用最小 option 结构断言映射口径。 */
@@ -37,18 +36,6 @@ interface ChartOpt {
   visualMap?: { max?: number }
   [key: string]: unknown
 }
-
-const apiMock = vi.fn(async (path: string) => path)
-vi.mock('../src/api/client', () => ({
-  api: (path: string) => apiMock(path),
-  withQuery: (path: string, params: Record<string, unknown>) => {
-    const q = new URLSearchParams()
-    for (const [k, v] of Object.entries(params)) {
-      if (v !== undefined && v !== null) q.set(k, String(v))
-    }
-    return path + '?' + q.toString()
-  },
-}))
 
 function point(label: string, value: number, samples = 1): TimeseriesPoint {
   return { t: label, label, value, scope: 'hour', samples, requests: samples }
@@ -95,11 +82,6 @@ describe('T07 时间参数映射', () => {
       from: '1700000000',
       to: '1700003600',
     })
-  })
-
-  it('statsParams 只输出已定义字段', () => {
-    expect(statsParams({ from: '100', hours: 0 })).toEqual({ from: '100', hours: 0 })
-    expect(statsParams({})).toEqual({})
   })
 })
 
@@ -214,24 +196,9 @@ describe('T07 占比图映射与排除项标注', () => {
   })
 })
 
-describe('T07 主题令牌与端点封装', () => {
+describe('T07 主题令牌', () => {
   it('无 DOM 时按 data-theme 回落亮/暗令牌', () => {
     expect(readChartPalette(null)).toEqual(DARK_PALETTE)
     expect(readChartPalette({ dataset: { theme: 'light' } })).toEqual(LIGHT_PALETTE)
-  })
-
-  it('三个端点路径与 Go 注册一致', async () => {
-    const { getTimeseries, getHeatmap, getBreakdown } = await import('../src/api/stats')
-    apiMock.mockClear()
-    await getTimeseries({ hours: 24, metric: 'tokens', granularity: 'hour' })
-    await getHeatmap({ weeks: 8, metric: 'tokens' })
-    await getBreakdown({ hours: 24, dimension: 'tool', metric: 'tokens' })
-    const paths = apiMock.mock.calls.map((c) => String(c[0]))
-    expect(paths[0]).toContain('stats/timeseries?')
-    expect(paths[0]).toContain('hours=24')
-    expect(paths[1]).toContain('stats/heatmap?')
-    expect(paths[1]).toContain('weeks=8')
-    expect(paths[2]).toContain('stats/breakdown?')
-    expect(paths[2]).toContain('dimension=tool')
   })
 })

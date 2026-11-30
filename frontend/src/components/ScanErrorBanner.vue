@@ -1,10 +1,9 @@
 <template>
-  <div v-if="errors.length" class="wb-scan-error scan-error" role="alert">
+  <div v-if="errors.length" class="wb-scan-error" role="alert">
     <div class="wb-scan-error-head">{{ title }}</div>
     <div v-for="(e, i) in errors" :key="i" class="wb-scan-error-line">
       {{ e.uid || '号池' }}<template v-if="e.scope"> · {{ e.scope }}</template>：{{ e.message || '未知错误' }}
     </div>
-    <div v-if="!errors.length" class="wb-scan-error-line">后端未返回错误明细（scan_ok=false），请查看日志或按账号诊断。</div>
   </div>
 </template>
 

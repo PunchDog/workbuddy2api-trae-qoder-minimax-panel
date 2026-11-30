@@ -45,7 +45,7 @@
     <div class="wb-card" style="margin-top: 12px">
       <div class="wb-card-title">
         网关用量明细 · 按维度
-        <select v-model="dimension" class="wb-inline-select" @change="renderRows">
+        <select v-model="dimension" class="wb-inline-select">
           <option value="by_account">账号</option>
           <option value="by_model">模型</option>
           <option value="by_realm">域</option>
@@ -82,7 +82,7 @@ import DataTable from '@/components/DataTable.vue'
 import TimeRangeSwitch from '@/components/TimeRangeSwitch.vue'
 import QuotaSummaryCards from '@/components/QuotaSummaryCards.vue'
 import { fmtCredit, fmtTok, fmtCreditRatio } from '@/utils/format'
-import { trangeQuery, defaultTrangeState, type TrangeState } from '@/utils/timeRangeLegacy'
+import { TRANGE_DEFAULT, trangeQuery, type TrangeState } from '@/utils/timeRangeLegacy'
 
 /** 用量：时间切换 + 分组卡 + 明细表 + 积分扣除（PRD R-03 / T07）。 */
 const panel = usePanelStore()
@@ -91,7 +91,7 @@ const official = ref<OfficialUsageResponse | null>(null)
 const opencode = ref<OpenCodeUsageResponse | null>(null)
 const traeLimits = ref<TraeLimitsResponse['accounts']>([])
 const loading = ref(false)
-const preset = ref('72')
+const preset = ref(TRANGE_DEFAULT)
 const from = ref('')
 const to = ref('')
 const dimension = ref<'by_account' | 'by_model' | 'by_realm'>('by_account')
@@ -150,8 +150,6 @@ const detailRows = computed<Array<Record<string, unknown>>>(() => {
   const list = ((data.value as unknown as Record<string, KeyedAgg[]> | null)?.[dimension.value] || [])
   return list.map((r) => ({ ...r })) as Array<Record<string, unknown>>
 })
-function renderRows(): void { /* v-model 驱动 detailRows 重算，保留钩子供刷新调用 */ }
-
 const creditColumns = [
   { key: 'key', title: '账号' },
   { key: 'credits', title: 'Credit', numeric: true, format: (v: unknown) => fmtCredit(v) },
@@ -222,13 +220,10 @@ async function load(): Promise<void> {
 }
 
 onMounted(() => {
-  const st = defaultTrangeState()
-  preset.value = st.preset
   void load()
 })
 </script>
 
 <style scoped>
 .wb-inline-select { margin-left: 8px; background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; }
-.wb-card-value small { font-size: 13px; color: var(--ink-3); font-weight: 400; }
 </style>

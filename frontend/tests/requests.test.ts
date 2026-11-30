@@ -1,5 +1,5 @@
 /*
- * requests.test.ts —— 迁移 Go TestAppJSRateLimitMeta / RequestLogFormatting /
+ * requests.test.ts —— 迁移 Go TestAppJSRequestLogFormatting /
  * RequestMatch / RequestOutcomeTagLegacyOK 到 Vitest。
  */
 import { describe, expect, it } from 'vitest'
@@ -9,40 +9,8 @@ import {
   reqOutcomeTag,
   reqTokenCell,
   requestLogText,
-  rateLimitMeta,
   type RequestRow,
 } from '../src/utils/requests'
-
-/** 固定本地时区构造时间，避免 CI 时区抖动；与 Go 侧 new Date(y,m,d,...) 同口径。 */
-function local(ms: number): number {
-  return ms
-}
-
-describe('限流时间（TestAppJSRateLimitMeta）', () => {
-  const now = new Date(2026, 8, 28, 14, 0, 0).getTime()
-  const reset = new Date(2026, 8, 28, 16, 0, 0).getTime()
-  const until = new Date(2026, 8, 28, 15, 0, 0).getTime()
-
-  it('上游 reset_at + 网关 until 双提示', () => {
-    const meta = rateLimitMeta({
-      model: 'glm-5.3', kind: 'rate_limit',
-      reset_at: new Date(reset).toISOString(), until: new Date(until).toISOString(),
-    }, local(now))
-    expect(meta.detail).toBe('预计 2026-09-28 16:00 解封（剩余 2时00分） · 网关最快 1时00分 后重试')
-  })
-
-  it('model_unavailable 等待重新探测', () => {
-    const meta = rateLimitMeta({
-      model: 'missing', kind: 'model_unavailable', until: new Date(until).toISOString(),
-    }, now)
-    expect(meta.detail).toBe('预计 1时00分 后重试')
-  })
-
-  it('无重置时间 → 未知', () => {
-    const meta = rateLimitMeta({ model: 'glm-5.3', kind: 'rate_limit' }, now)
-    expect(meta.detail).toBe('预计解封时间未知')
-  })
-})
 
 describe('请求记录行（TestAppJSRequestLogFormatting）', () => {
   const time = new Date(2026, 8, 28, 14, 5, 6).toISOString()

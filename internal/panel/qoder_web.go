@@ -358,19 +358,6 @@ func saveQoderWebCookies(dir string, all []cdpCookie) error {
 	return os.WriteFile(filepath.Join(dir, "cookies.json"), buf, 0o600)
 }
 
-// loadQoderWebCookies 读回该账号的网页会话 Cookie。
-func loadQoderWebCookies(dir string) []cdpCookie {
-	raw, err := os.ReadFile(filepath.Join(dir, "cookies.json"))
-	if err != nil {
-		return nil
-	}
-	var out []cdpCookie
-	if json.Unmarshal(raw, &out) != nil {
-		return nil
-	}
-	return out
-}
-
 // qoderCookieJar 把抓到的 Cookie 装进 jar（按域规则），并返回登录态域名列表。
 func qoderCookieJar(all []cdpCookie) (*cookiejar.Jar, []string) {
 	jar, _ := cookiejar.New(nil)

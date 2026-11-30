@@ -339,7 +339,6 @@ func TestProbeClassifyReadOnlyNoClaimRequest(t *testing.T) {
 	// 这些串一旦出现就意味着「写了上游」或「可能轮换 refresh_token」。
 	forbidden := []string{
 		"qoderPathClaim",
-		"qoderClaimInstance",
 		"qoderCheckinAuth",
 		"qoderPathDeviceRefresh",
 		"MethodPost",

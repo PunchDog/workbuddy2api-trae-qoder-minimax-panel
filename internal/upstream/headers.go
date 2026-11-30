@@ -66,11 +66,6 @@ func (c *Client) defaultWorkBuddyUAFor(a *auth.Auth) string {
 	return "WorkBuddy/" + c.clientVersion() + " " + platform + "/" + c.clientVersion() + " CLI/" + c.cliVersion()
 }
 
-// defaultWorkBuddyUA 返回 CN 形态的默认 UA（默认账号形态即 CN，零回归兼容既有调用/测试）。
-func (c *Client) defaultWorkBuddyUA() string {
-	return c.defaultWorkBuddyUAFor(nil)
-}
-
 // userAgent 返回当前出站 UA（客户端出站路径：chat/refresh/FetchModels）。
 // 优先级：Client.UserAgent（config user_agent）显式覆盖 > 按账号 realm 的默认 WorkBuddy 三段式。
 // 显式覆盖兼容既有覆盖逻辑：用户配了即以用户值为准（自定义品牌/版本），
@@ -119,7 +114,7 @@ func (c *Client) injectDeviceToken(req *http.Request, a *auth.Auth) {
 // 跨重启稳定（固定盐 "wb2a:"，不随进程换——这是与 session 包派生盐的本质差异：
 // 那是会话键维度的进程级随机盐，重启换新；本函数是账号维度，必须跨重启恒定）、
 // 账号间互异（uid 不同则不同）、同 uid 同用途恒同值（幂等）。用 sha256 与项目
-// 既有派生（session/ids.go、cache_key.go）保持一致；截 36 hex 提供更长熵。
+// 既有派生（session/ids.go）保持一致；截 36 hex 提供更长熵。
 //
 // 两个用途：
 //   - purpose="machine" → X-Machine-ID（设备级，跨会话稳定）

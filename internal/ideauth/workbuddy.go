@@ -79,15 +79,15 @@ func WorkBuddyEndpointFor(e WorkBuddyEdition) string {
 
 // WorkBuddyAuth 是 auth/token 返回的认证对象。
 type WorkBuddyAuth struct {
-	AccessToken     string `json:"accessToken"`
-	RefreshToken    string `json:"refreshToken"`
-	TokenType       string `json:"tokenType,omitempty"`
-	ExpiresIn       int64  `json:"expiresIn,omitempty"`
-	ExpiresAt       int64  `json:"expiresAt,omitempty"`
-	RefreshExpiresIn int64 `json:"refreshExpiresIn,omitempty"`
-	RefreshExpiresAt int64 `json:"refreshExpiresAt,omitempty"`
-	Domain          string `json:"domain,omitempty"`
-	LastRefreshTime int64  `json:"lastRefreshTime,omitempty"`
+	AccessToken      string `json:"accessToken"`
+	RefreshToken     string `json:"refreshToken"`
+	TokenType        string `json:"tokenType,omitempty"`
+	ExpiresIn        int64  `json:"expiresIn,omitempty"`
+	ExpiresAt        int64  `json:"expiresAt,omitempty"`
+	RefreshExpiresIn int64  `json:"refreshExpiresIn,omitempty"`
+	RefreshExpiresAt int64  `json:"refreshExpiresAt,omitempty"`
+	Domain           string `json:"domain,omitempty"`
+	LastRefreshTime  int64  `json:"lastRefreshTime,omitempty"`
 }
 
 // WorkBuddyAccount 是账号对象。
@@ -103,12 +103,12 @@ type WorkBuddyAccount struct {
 
 // WorkBuddySnapshot 是持久化的账号快照（号池元素）。
 type WorkBuddySnapshot struct {
-	Edition      string           `json:"edition"`
-	Endpoint     string           `json:"endpoint"`
-	Auth         *WorkBuddyAuth   `json:"auth"`
-	Account      *WorkBuddyAccount `json:"account"`
-	Accounts     []*WorkBuddyAccount `json:"accounts,omitempty"` // 企业下的全部账号
-	SavedAt      string           `json:"savedAt"`
+	Edition  string              `json:"edition"`
+	Endpoint string              `json:"endpoint"`
+	Auth     *WorkBuddyAuth      `json:"auth"`
+	Account  *WorkBuddyAccount   `json:"account"`
+	Accounts []*WorkBuddyAccount `json:"accounts,omitempty"` // 企业下的全部账号
+	SavedAt  string              `json:"savedAt"`
 	// AuthFilePath / AuthFileRaw 保存 WorkBuddy 客户端真实登录会话文件的路径与原文
 	// （%LOCALAPPDATA%\CodeBuddyExtension\Data\Public\auth\<id>.info，明文 JSON，
 	// token 字段用 keyblob envelope 加密但跨账号可解）。切号时整份写回即完成真实换号。
@@ -136,9 +136,9 @@ type WorkBuddyAccountView struct {
 	// CheckedInToday 面板观察到该账号今天已完成签到（用于把签到按钮置灰）。
 	CheckedInToday bool `json:"checked_in_today"`
 	// Credits / HasCredits 上一次查询到的剩余额度（未查询时为 0/false）。
-	Credits        float64 `json:"credits,omitempty"`
-	HasCredits     bool    `json:"has_credits,omitempty"`
-	CreditsTotal   float64 `json:"credits_total,omitempty"`
+	Credits      float64 `json:"credits,omitempty"`
+	HasCredits   bool    `json:"has_credits,omitempty"`
+	CreditsTotal float64 `json:"credits_total,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -451,61 +451,9 @@ func WorkBuddyRefreshToken(s *WorkBuddySnapshot) (*WorkBuddyAuth, error) {
 	return &a, nil
 }
 
-// WorkBuddySwitchEnterprise 切换到指定企业账号（enterpriseId 为空表示切回个人版）。
-func WorkBuddySwitchEnterprise(s *WorkBuddySnapshot, enterpriseID string) (*WorkBuddySnapshot, error) {
-	if s == nil || s.Auth == nil {
-		return nil, fmt.Errorf("账号快照不完整")
-	}
-	ep := s.Endpoint
-	if ep == "" {
-		ep = WorkBuddyEndpointFor(WorkBuddyEdition(s.Edition))
-	}
-	path := fmt.Sprintf("%s/v2%s/login/enterprise", ep, workBuddyPrefixPath)
-	if enterpriseID != "" {
-		path += "/" + enterpriseID
-	}
-	h := wbAuthHeaders(s.Auth, nil)
-	if enterpriseID != "" {
-		h.Set("X-Enterprise-Id", enterpriseID)
-		h.Set("X-Tenant-Id", enterpriseID)
-	}
-	r, err := wbDo(http.MethodPost, path, h, []byte("{}"))
-	if err != nil {
-		return nil, err
-	}
-	if r.Code != 0 {
-		return nil, fmt.Errorf("切换账号失败: code=%d msg=%s", r.Code, r.Msg)
-	}
-	var a WorkBuddyAuth
-	if err := json.Unmarshal(r.Data, &a); err != nil {
-		return nil, fmt.Errorf("切换账号数据解析失败: %w", err)
-	}
-	if a.AccessToken == "" {
-		return nil, fmt.Errorf("切换账号未返回 accessToken")
-	}
-	if a.Domain == "" {
-		a.Domain = s.Auth.Domain
-	}
-	a.LastRefreshTime = time.Now().UnixMilli()
-	fillExpires(&a)
-
-	ns := *s
-	ns.Auth = &a
-	if acc, err := WorkBuddyFetchAccount(WorkBuddyEdition(ns.Edition), &a); err == nil {
-		ns.Account = acc
-	}
-	ns.SavedAt = time.Now().Format(time.RFC3339)
-	return &ns, nil
-}
-
 // ---------------------------------------------------------------------------
 // 账号信息（积分 / 签到）
 // ---------------------------------------------------------------------------
-
-// WorkBuddyUsage 是积分余额信息（结构按需保留原始 JSON）。
-type WorkBuddyUsage struct {
-	Raw json.RawMessage `json:"-"`
-}
 
 // WorkBuddyGetUsage 拉取账号积分余额。
 func WorkBuddyGetUsage(s *WorkBuddySnapshot) (json.RawMessage, error) {
@@ -576,22 +524,6 @@ func WorkBuddyConfigDir() string {
 // WorkBuddyAppDataDir 返回 WorkBuddy Electron 数据目录（配置目录下的 app）。
 func WorkBuddyAppDataDir() string {
 	return filepath.Join(WorkBuddyConfigDir(), "app")
-}
-
-// WorkBuddyAuthFilePath 返回 WorkBuddy 认证文件路径（新版格式）。
-// 路径规则：<sharedDataPath>/auth/<authenticationId>.info
-func WorkBuddyAuthFilePath() string {
-	return filepath.Join(WorkBuddyConfigDir(), "auth", "workbuddy-desktop.info")
-}
-
-// WorkBuddyLegacyStateDB 返回旧版 WorkBuddy（IDE 内核）会话数据库路径。
-func WorkBuddyLegacyStateDB() string {
-	appdata := os.Getenv("APPDATA")
-	if appdata == "" {
-		home, _ := os.UserHomeDir()
-		appdata = filepath.Join(home, "AppData", "Roaming")
-	}
-	return filepath.Join(appdata, "WorkBuddy", "User", "globalStorage", "state.vscdb")
 }
 
 // WorkBuddyAccountSnapshotPath 返回账号快照文件（记录当前 uid / 类型）。

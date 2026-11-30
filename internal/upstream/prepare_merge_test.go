@@ -1,10 +1,10 @@
 package upstream
 
 // prepare_merge_test.go 阶段二 2.2 的验收闸：合并后的 prepareBody 与合并前的
-// 三段字节级链**逐字节等价**，且三条既有语义逐字保留。
+// 两段字节级链**逐字节等价**，且既有语义逐字保留。
 //
 // 参照物是合并前的真实调用顺序（PrepareBodyOptWithEffortsAndDefault →
-// InjectPromptCacheKey → ensureConsoleSystem），不是拿新实现的输出回填。
+// ensureConsoleSystem），不是拿新实现的输出回填。
 
 import (
 	"bytes"
@@ -28,13 +28,12 @@ func mergeDefaults() map[string]map[string]string {
 }
 
 // legacyChain 合并前的生产调用顺序（ChatStreamContext 原样）。
-func legacyChain(c *Client, body []byte, realm, uid, conv string, consoleSystem bool) []byte {
+func legacyChain(c *Client, body []byte, realm string, consoleSystem bool) []byte {
 	efforts, defs := c.effortsSnapshot(realm), c.defaultEffortsSnapshot(realm)
 	if realmKey(realm) == "global" {
 		efforts, defs = globalEffortMap(efforts, defs)
 	}
 	out := PrepareBodyOptWithEffortsAndDefault(body, c.SanitizeFingerprints.Load(), efforts, defs)
-	out = InjectPromptCacheKey(out, uid, conv)
 	if consoleSystem {
 		out = ensureConsoleSystem(out)
 	}
@@ -74,15 +73,14 @@ func mergeCorpus() []struct {
 // TestPrepareBodyMergeByteEquivalent 合并前后出站 body 必须逐字节相同。
 // 维度：realm(cn/global) × sanitize(true/false) × consoleSystem(true/false)。
 func TestPrepareBodyMergeByteEquivalent(t *testing.T) {
-	const uid, conv = "01a06a7e-4a59-7078-83b0-4b8f71023f82", "conv-merge-test"
 	for _, tc := range mergeCorpus() {
 		for _, realm := range []string{"cn", "global"} {
 			for _, sanitize := range []bool{false, true} {
 				for _, console := range []bool{false, true} {
 					c := &Client{efforts: mergeEfforts(), defaultEfforts: mergeDefaults()}
 					c.SanitizeFingerprints.Store(sanitize)
-					want := legacyChain(c, tc.body, realm, uid, conv, console)
-					got := c.prepareBody(tc.body, realm, uid, conv, console)
+					want := legacyChain(c, tc.body, realm, console)
+					got := c.prepareBody(tc.body, realm, console)
 					if !bytes.Equal(got, want) {
 						t.Fatalf("%s realm=%s sanitize=%v console=%v 出站 body 不等价\n got=%s\nwant=%s",
 							tc.name, realm, sanitize, console, truncateForLog(got), truncateForLog(want))
@@ -93,10 +91,9 @@ func TestPrepareBodyMergeByteEquivalent(t *testing.T) {
 	}
 }
 
-// TestPrepareBodyMergePreservesSemantics 三条必须逐字保留的语义，独立于等价性断言
+// TestPrepareBodyMergePreservesSemantics 必须逐字保留的语义，独立于等价性断言
 // （等价性只证明「和以前一样」，这里证明「以前就是对的」）。
 func TestPrepareBodyMergePreservesSemantics(t *testing.T) {
-	const uid, conv = "01a06a7e-4a59-7078-83b0-4b8f71023f82", "conv-merge-test"
 	newClient := func() *Client {
 		c := &Client{efforts: mergeEfforts(), defaultEfforts: mergeDefaults()}
 		c.SanitizeFingerprints.Store(true)
@@ -105,7 +102,7 @@ func TestPrepareBodyMergePreservesSemantics(t *testing.T) {
 
 	t.Run("客户端自带 cache key 绝不覆盖", func(t *testing.T) {
 		body := []byte(`{"model":"claude-sonnet-4-5","prompt_cache_key":"client-own-key","messages":[{"role":"user","content":"hi"}]}`)
-		out := newClient().prepareBody(body, "global", uid, conv, true)
+		out := newClient().prepareBody(body, "global", true)
 		var obj map[string]any
 		if err := json.Unmarshal(out, &obj); err != nil {
 			t.Fatal(err)
@@ -117,7 +114,7 @@ func TestPrepareBodyMergePreservesSemantics(t *testing.T) {
 
 	t.Run("首条已 system 不重复注入", func(t *testing.T) {
 		body := []byte(`{"model":"claude-sonnet-4-5","messages":[{"role":"system","content":"s"},{"role":"user","content":"hi"}]}`)
-		out := newClient().prepareBody(body, "global", uid, conv, true)
+		out := newClient().prepareBody(body, "global", true)
 		var obj map[string]any
 		if err := json.Unmarshal(out, &obj); err != nil {
 			t.Fatal(err)
@@ -135,8 +132,8 @@ func TestPrepareBodyMergePreservesSemantics(t *testing.T) {
 		body := []byte(`{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hi"}]}`)
 		c := newClient()
 		// consoleSystem 由生产调用点的 c.globalOn(a) 决定：cn 关、global 开。
-		global := c.prepareBody(body, "global", uid, conv, true)
-		cn := c.prepareBody(body, "cn", uid, conv, false)
+		global := c.prepareBody(body, "global", true)
+		cn := c.prepareBody(body, "cn", false)
 		var g, n map[string]any
 		if err := json.Unmarshal(global, &g); err != nil {
 			t.Fatal(err)
@@ -156,7 +153,7 @@ func TestPrepareBodyMergePreservesSemantics(t *testing.T) {
 	t.Run("坏 body 与空 body 原样返回", func(t *testing.T) {
 		c := newClient()
 		for _, body := range [][]byte{[]byte(`not json`), {}, []byte(`{"model":`)} {
-			if got := c.prepareBody(body, "global", uid, conv, true); !bytes.Equal(got, body) {
+			if got := c.prepareBody(body, "global", true); !bytes.Equal(got, body) {
 				t.Fatalf("坏/空 body 应原样返回，got=%q want=%q", got, body)
 			}
 		}
@@ -164,7 +161,7 @@ func TestPrepareBodyMergePreservesSemantics(t *testing.T) {
 
 	t.Run("effort 降级仍生效", func(t *testing.T) {
 		body := []byte(`{"model":"deepseek-v4.1","reasoning_effort":"max","messages":[{"role":"user","content":"hi"}]}`)
-		out := newClient().prepareBody(body, "cn", uid, conv, false)
+		out := newClient().prepareBody(body, "cn", false)
 		var obj map[string]any
 		if err := json.Unmarshal(out, &obj); err != nil {
 			t.Fatal(err)
