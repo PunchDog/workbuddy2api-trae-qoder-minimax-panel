@@ -68,6 +68,10 @@ func TestModelSwitchAndImportRoutes(t *testing.T) {
 		Targets []struct {
 			ID string `json:"id"`
 		} `json:"targets"`
+		Platforms []struct {
+			ID    string `json:"id"`
+			Label string `json:"label"`
+		} `json:"platforms"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &tResp); err != nil {
 		t.Fatal(err)
@@ -79,6 +83,18 @@ func TestModelSwitchAndImportRoutes(t *testing.T) {
 	for _, want := range []string{"workbuddy", "workbuddyai", "qoder", "qodercn"} {
 		if !ids[want] {
 			t.Errorf("target %q 缺失", want)
+		}
+	}
+	platformIDs := map[string]bool{}
+	for _, platform := range tResp.Platforms {
+		if platform.ID == "" || platform.Label == "" {
+			t.Errorf("平台元信息不完整: %+v", platform)
+		}
+		platformIDs[platform.ID] = true
+	}
+	for _, want := range []string{"workbuddy-cn", "workbuddy-global", "qoder-cn", "qoder-intl", "trae", "minimax-code", "minimax-api", "opencode"} {
+		if !platformIDs[want] {
+			t.Errorf("platform %q 缺失", want)
 		}
 	}
 

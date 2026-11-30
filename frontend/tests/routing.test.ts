@@ -89,6 +89,24 @@ describe('签到池与积分构成各自独立', () => {
   })
 })
 
+describe('工具导入平台筛选', () => {
+  it('平台多选默认全选，并提供全选入口', () => {
+    const view = readSrc('views/ImportView.vue')
+    expect(view).toContain('选择模型平台')
+    expect(view).toContain('默认全选')
+    expect(view).toContain('<TCheckboxGroup v-model="selectedPlatforms"')
+    expect(view).toContain('selectedPlatforms.value = platforms.value.map((p) => p.id)')
+    expect(view).toContain('@click="selectAllPlatforms"')
+  })
+
+  it('导入请求携带所选平台，未选平台时禁止导入', () => {
+    const view = readSrc('views/ImportView.vue')
+    expect(view).toContain('const payload: ImportRunRequest = { target: selected.value, platforms: selectedPlatforms.value }')
+    expect(view).toContain('Boolean(selected.value && selectedPlatforms.value.length && !running.value)')
+    expect(view).toContain('先按所选平台筛选，再剔除模型页已关闭的模型')
+  })
+})
+
 describe('7 类弹窗接线', () => {
   it('7 个弹窗组件都存在且在 App/视图中接线', () => {
     const dialogs = [

@@ -760,7 +760,7 @@ func traeTruncate(s string, n int) string {
 // 唯一的「延长」手段是**续期**：用长效的 refresh_token 去换一张新的 JWT。
 // 面板把这一步自动化（每 4 小时一次），用户就不必反复重新登录。
 //
-// 口径逐字对齐 Trae Work 助手 src-tauri/src/commands/accounts.rs::refresh_jwt：
+// 口径逐字对齐 Trae Work 助手历史实现（git f137df1）：
 //
 //	POST https://api.trae.com.cn/cloudide/api/v3/trae/oauth/ExchangeToken
 //	{"ClientID":"en1oxy7wnw8j9n","RefreshToken":"<rt>","ClientSecret":"-","UserID":""}

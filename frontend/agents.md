@@ -1,10 +1,14 @@
 # agents.md — frontend（Vue3 + tdesign + Vite 前端工程）
 
-> 状态：P0–P5 + S1 已落地 + 预览对齐修正 + 订阅导入（9 独立视图 + 7 弹窗；模型明细启用开关列 + 工具导入页；v-html 清零；时间口径双轨裁决；KPI 单一口径；模型双列 + opencode realm；用量页四卡/三配额卡/按模型明细；J7 三图按方案B删除；日志端点失败显式化；D14 Go 任务码映射 + any 清零；S1 代理两字段配置） ｜ 最后同步：2026-11-22 ｜ 维护人：AI 执行者 ｜ 验收：待 QA 独立验收
+> 状态：P0–P5 + S1 已落地 + 预览对齐修正 + 订阅导入（9 独立视图 + 7 弹窗；模型明细启用开关列 + 工具导入页 + 模型平台多选；v-html 清零；时间口径双轨裁决；KPI 单一口径；模型双列 + opencode realm；用量页四卡/三配额卡/按模型明细；J7 三图按方案B删除；日志端点失败显式化；D14 Go 任务码映射 + any 清零；S1 代理两字段配置） ｜ 最后同步：2026-11-25 ｜ 维护人：AI 执行者 ｜ 验收：待 QA 独立验收
 
 > 2026-11-22 订阅导入：新增第 9 个视图 `views/ImportView.vue`（四工具一键导入）；
 > `ModelsView.vue` 模型明细新增「启用」开关列 + 已开启 KPI，走 `model_switches` GET/POST；
 > `types.ts` 增 `ModelEntry.enabled` 与导入相关类型；`apiPaths.test.ts` 自动守卫新端点白名单。
+>
+> 2026-11-25 导入平台筛选：`ImportView.vue` 新增模型平台多选（默认全选 + 全选按钮），
+> 导入请求携带 `platforms`；`types.ts` 增 `ImportPlatform` / `ImportRunRequest`，
+> `routing.test.ts` 锁定默认全选、请求参数与禁用规则。
 
 ## 1. 目录职责
 
@@ -35,7 +39,7 @@
 | `src/styles/tokens.css` / `app.css` | 令牌唯一色值源（暗色默认，含 `--wb-series-N` 序列色与 `--wb-on-accent`）；布局/卡片样式 |
 | `embed.go` | `DistFS` / `IndexHTML()` / `Open(name)`；Go 侧唯一 embed 宿主 |
 | `dist/.gitkeep` | 干净 checkout 下保证 `go:embed` 可编译，**必须入库** |
-| `tests/*` / `src/**/*.test.ts` | Vitest 16 files / 158 tests（预览对齐修正后）；`models.test.ts` 锁 OpenCode realm 选项与 `opencode:` 前缀归一，`routing.test.ts` 锁用量页无分组卡/默认按模型/数据覆盖说明可见/J7 三图不回退；`credits.test.ts`（D15）、qrow/qdBucket 结构化视图测试、formatRate/mdRawId 测试；`tasks.test.ts` 从 Go `autotask.go` 提取 `TaskCode` 集合双向守卫 D14 码表；`config.test.ts` 从 Go `config.go` 回读 JSON tag 双向守卫代理字段；`apiPaths.test.ts` 从 Go 源码提取路由白名单自动守卫端点漂移；`routing.test.ts` 锁 8 导航/视图接线/到期卡不隐藏/J10 展开/D1-D3 共用件；`CONTRACT_MAP.md` 记录 25 项 Go Test 对照（#11/#20 随 J7 关闭） |
+| `tests/*` / `src/**/*.test.ts` | Vitest 16 files / 160 tests（预览对齐修正 + 导入平台筛选后）；`models.test.ts` 锁 OpenCode realm 选项与 `opencode:` 前缀归一，`routing.test.ts` 锁用量页无分组卡/默认按模型/数据覆盖说明可见/J7 三图不回退；`credits.test.ts`（D15）、qrow/qdBucket 结构化视图测试、formatRate/mdRawId 测试；`tasks.test.ts` 从 Go `autotask.go` 提取 `TaskCode` 集合双向守卫 D14 码表；`config.test.ts` 从 Go `config.go` 回读 JSON tag 双向守卫代理字段；`apiPaths.test.ts` 从 Go 源码提取路由白名单自动守卫端点漂移；`routing.test.ts` 锁 8 导航/视图接线/到期卡不隐藏/J10 展开/D1-D3 共用件；`CONTRACT_MAP.md` 记录 25 项 Go Test 对照（#11/#20 随 J7 关闭） |
 
 ## 3. 关键约束
 
