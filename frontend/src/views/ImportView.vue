@@ -12,10 +12,28 @@
       </div>
       <div class="iv-note">
         <p class="iv-line">· 目标 base_url：<code>{{ baseUrl || '—' }}</code></p>
-        <p class="iv-line">· 导入前会备份目标配置为 <code>*.bak</code>，失败自动回滚；仅清理本来源（<code>wb2a:</code> 前缀 / 同端点）旧条目，其他来源保留。</p>
+        <p class="iv-line">· 导入前会备份目标配置为 <code>*.bak</code>，失败自动回滚；清理指向本网关同一地址（协议+主机+端口，含 <code>/v1</code>、<code>/opencode/v1</code> 等路径）的旧条目与 <code>wb2a:</code> 前缀残留，其他网关/外部来源保留。</p>
         <p class="iv-line">· 导入后请关闭并重启目标客户端，避免运行态内存覆写配置。</p>
         <p class="iv-line iv-warn">· 工具若正在运行，配置可能被其内存态覆写；请关闭客户端后重导再启动。</p>
       </div>
+    </div>
+
+    <div class="wb-card" style="margin-top: 12px">
+      <div class="wb-card-title">
+        选择域
+        <span class="wb-view-note"> · 仅导入所选域中已激活的模型（未列出的域当前无激活模型）</span>
+      </div>
+      <div class="iv-realms">
+        <label v-for="r in realms" :key="r.id" class="iv-realm-option">
+          <input v-model="selectedRealms" type="checkbox" :value="r.id" />
+          {{ realmLabel(r.id) }} <span class="wb-view-note">（{{ r.count }}）</span>
+        </label>
+        <button class="wb-btn" type="button" :disabled="allRealmsSelected" @click="selectAllRealms">
+          {{ allRealmsSelected ? '已全选' : '全选' }}
+        </button>
+      </div>
+      <div v-if="!realms.length" class="wb-view-note">当前没有可用域（网关模型清单为空）。</div>
+      <p v-if="realms.length && !selectedRealms.length" class="iv-line iv-warn">请至少选择一个域。</p>
     </div>
 
     <div class="wb-card" style="margin-top: 12px">
@@ -70,7 +88,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api } from '@/api/client'
-import type { ImportTargetsResponse, ImportRunRequest, ImportRunResponse } from '@/api/types'
+import type { ImportRealm, ImportTargetsResponse, ImportRunRequest, ImportRunResponse } from '@/api/types'
 import { usePanelStore } from '@/stores/panel'
 
 const panel = usePanelStore()
@@ -79,9 +97,22 @@ const contextWindowOptions = [
   { label: '400K', value: 400_000 },
   { label: '1M', value: 1_000_000 },
 ]
+/** 已知域的展示名；未知域（如自定义 mm 分组）回退显示原始 id。 */
+const REALM_LABELS: Record<string, string> = {
+  cn: 'WorkBuddy 国内',
+  global: 'WorkBuddy 国际',
+  trae: 'Trae',
+  minimax: 'MiniMax Code',
+  mm: 'MiniMax 开放平台',
+  opencode: 'OpenCode',
+  'qoder-cn': 'Qoder 国内',
+  'qoder-intl': 'Qoder 国际',
+}
 const targets = ref<ImportTargetsResponse['targets']>([])
+const realms = ref<ImportRealm[]>([])
 const baseUrl = ref('')
 const selected = ref('')
+const selectedRealms = ref<string[]>([])
 const contextWindows = ref<number[]>([1_000_000])
 const running = ref(false)
 const result = ref<ImportRunResponse | null>(null)
@@ -90,7 +121,10 @@ const selectedTarget = computed(() => targets.value.find((t) => t.id === selecte
 const targetLabel = computed(() => selectedTarget.value?.label || selected.value)
 const isQoder = computed(() => selectedTarget.value?.kind === 'qoder')
 const allContextWindowsSelected = computed(() => contextWindows.value.length === contextWindowOptions.length)
-const importDisabled = computed(() => !selected.value || running.value || (isQoder.value && !contextWindows.value.length))
+const allRealmsSelected = computed(() => realms.value.length > 0 && selectedRealms.value.length === realms.value.length)
+const importDisabled = computed(
+  () => !selected.value || running.value || !selectedRealms.value.length || (isQoder.value && !contextWindows.value.length),
+)
 
 function selectTarget(id: string): void {
   selected.value = id
@@ -101,11 +135,22 @@ function selectAllContextWindows(): void {
   contextWindows.value = contextWindowOptions.map((option) => option.value)
 }
 
+function selectAllRealms(): void {
+  selectedRealms.value = realms.value.map((r) => r.id)
+}
+
+function realmLabel(id: string): string {
+  return REALM_LABELS[id] || id
+}
+
 onMounted(async () => {
   panel.beginLoad()
   try {
     const d = await api<ImportTargetsResponse>('import/targets')
     targets.value = d.targets || []
+    realms.value = d.realms || []
+    // 默认全选所有域（保持原有「全部导入」行为）；模型清单为空时无可选域。
+    selectedRealms.value = realms.value.map((r) => r.id)
     baseUrl.value = d.base_url || ''
     if (targets.value.length) selected.value = targets.value[0].id
   } catch (e) {
@@ -120,7 +165,7 @@ async function runImport(): Promise<void> {
   running.value = true
   result.value = null
   try {
-    const payload: ImportRunRequest = { target: selected.value }
+    const payload: ImportRunRequest = { target: selected.value, realms: [...selectedRealms.value] }
     if (isQoder.value) payload.context_windows = [...contextWindows.value]
     const r = await api<ImportRunResponse>('import/run', {
       method: 'POST',
@@ -154,6 +199,8 @@ code { font-family: ui-monospace, monospace; color: var(--accent); }
 .iv-context-title { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .iv-context-options { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin: 10px 0 8px; }
 .iv-context-option { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.iv-realms { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-top: 12px; }
+.iv-realm-option { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .iv-ok { color: #2e9e5b; }
 .iv-muted { color: var(--ink-3); }
 .iv-err, .iv-restart { color: var(--err, #c0392b); }

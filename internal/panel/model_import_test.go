@@ -14,14 +14,45 @@ func TestStaleBySource(t *testing.T) {
 		url, name string
 		want      bool
 	}{
-		{base, "some-name", true},                    // 同端点
-		{"http://other/v1", "wb2a:cn:glm-5.2", true}, // 本来源前缀残留
-		{"http://other/v1", "other:glm-5.2", false},  // 其他来源保留
+		{base, "some-name", true},                                       // 同端点
+		{"http://127.0.0.1:7863/opencode/v1", "opencode:GLM-5.2", true}, // 同 origin 不同路径（历史导入残留）
+		{"http://127.0.0.1:7863", "", true},                             // 同 origin 无路径
+		{"http://other/v1", "wb2a:cn:glm-5.2", true},                    // 本来源前缀残留
+		{"http://other/v1", "other:glm-5.2", false},                     // 其他来源保留
+		{"http://127.0.0.1:7864/v1", "x", false},                        // 不同端口
+		{"https://127.0.0.1:7863/v1", "x", false},                       // 不同协议
+		{"https://token.sensenova.cn/v1", "sensenova-6.8-flash", false}, // 外部来源
 	}
 	for _, c := range cases {
 		if got := staleBySource(base, c.url, c.name); got != c.want {
 			t.Errorf("staleBySource(%q,%q)=%v want %v", c.url, c.name, got, c.want)
 		}
+	}
+}
+
+func TestSameGatewaySource(t *testing.T) {
+	base := "http://127.0.0.1:7863/v1"
+	cases := []struct {
+		candidate string
+		want      bool
+	}{
+		{base, true},
+		{"HTTP://127.0.0.1:7863/V1", true}, // 精确比较大小写不敏感
+		{"http://127.0.0.1:7863/opencode/v1", true},
+		{"http://127.0.0.1:7863", true},
+		{"http://127.0.0.1:7863/v1/", true}, // 路径不同不影响 origin 判定
+		{"http://127.0.0.1:7864/v1", false},
+		{"https://127.0.0.1:7863/v1", false},
+		{"not a url", false},
+		{"", false},
+	}
+	for _, c := range cases {
+		if got := sameGatewaySource(base, c.candidate); got != c.want {
+			t.Errorf("sameGatewaySource(%q)=%v want %v", c.candidate, got, c.want)
+		}
+	}
+	if sameGatewaySource("", base) {
+		t.Error("空 base 不应命中任何条目")
 	}
 }
 
@@ -31,6 +62,7 @@ func TestWriteWorkBuddyEntries(t *testing.T) {
 	path := filepath.Join(dir, "models.json")
 	old := []map[string]any{
 		{"id": "old:1", "name": "wb2a:old", "url": "http://other/v1"},
+		{"id": "legacy:x", "name": "opencode:x", "url": "http://127.0.0.1:7863/opencode/v1"},
 		{"id": "keep:1", "name": "other:keep", "url": "http://other/v1"},
 	}
 	raw, _ := json.Marshal(old)
@@ -44,7 +76,7 @@ func TestWriteWorkBuddyEntries(t *testing.T) {
 	if !res.OK {
 		t.Fatalf("result not ok: %+v", res)
 	}
-	if res.RemovedOld != 1 || res.Added != 2 || res.Total != 3 {
+	if res.RemovedOld != 2 || res.Added != 2 || res.Total != 3 {
 		t.Fatalf("counts unexpected: %+v", res)
 	}
 	var out []map[string]any
@@ -120,6 +152,13 @@ func TestWriteQoderProvider(t *testing.T) {
 				"baseUrl": "http://127.0.0.1:7863/v1",
 				"models":  []any{},
 			},
+			"legacy-opencode": map[string]any{
+				"baseUrl": "http://127.0.0.1:7863/opencode/v1",
+				"models": []any{map[string]any{
+					"displayName": "opencode:GLM-5.2",
+					"model":       "glm-5.2",
+				}},
+			},
 		},
 	}
 	raw, _ := json.Marshal(existing)
@@ -129,7 +168,7 @@ func TestWriteQoderProvider(t *testing.T) {
 	tt := importTarget{ID: "qodercn", Kind: "qoder", ConfigPath: path}
 	p := &Panel{}
 	res := p.writeQoder(tt, []string{"trae:model-x"}, "http://127.0.0.1:7863/v1", "test_key", []int{200_000, 400_000, 1_000_000})
-	if !res.OK || res.RemovedOld != 1 || res.Added != 3 || res.Total != 3 {
+	if !res.OK || res.RemovedOld != 2 || res.Added != 3 || res.Total != 3 {
 		t.Fatalf("result: %+v", res)
 	}
 	var settings map[string]any
@@ -164,5 +203,59 @@ func TestWriteQoderProvider(t *testing.T) {
 				t.Errorf("displayName=%v want %s", model["displayName"], want)
 			}
 		}
+	}
+}
+
+// TestModelRealmAndActiveRealms 验证域取 id 首个冒号前前缀，并按域稳定计数。
+func TestModelRealmAndActiveRealms(t *testing.T) {
+	ids := []string{"cn:glm-5.2", "cn:kimi", "opencode:hy4", "qoder-cn:x", "trae:m", "no-colon"}
+	got := activeRealms(ids)
+	want := []importRealm{
+		{ID: "cn", Count: 2},
+		{ID: "opencode", Count: 1},
+		{ID: "qoder-cn", Count: 1},
+		{ID: "trae", Count: 1},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("activeRealms=%+v want %+v", got, want)
+	}
+	if r := modelRealm("no-colon"); r != "" {
+		t.Errorf("modelRealm(no-colon)=%q want empty", r)
+	}
+	if r := modelRealm(":bad"); r != "" {
+		t.Errorf("modelRealm(:bad)=%q want empty", r)
+	}
+	if r := modelRealm("qoder-intl:qmodel"); r != "qoder-intl" {
+		t.Errorf("modelRealm(qoder-intl)=%q", r)
+	}
+}
+
+// TestNormalizeImportRealms 验证 nil 不过滤、空集报错、去空白去重。
+func TestNormalizeImportRealms(t *testing.T) {
+	ptr := func(v ...string) *[]string { s := v; return &s }
+	if got, err := normalizeImportRealms(nil); err != nil || got != nil {
+		t.Fatalf("nil -> %v,%v want nil,nil", got, err)
+	}
+	if _, err := normalizeImportRealms(ptr()); err == nil {
+		t.Error("空域集合应报错")
+	}
+	got, err := normalizeImportRealms(ptr(" cn ", "cn", "", "opencode"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, []string{"cn", "opencode"}) {
+		t.Fatalf("normalize=%v", got)
+	}
+}
+
+// TestFilterModelIDsByRealm 验证只保留域命中的 id。
+func TestFilterModelIDsByRealm(t *testing.T) {
+	ids := []string{"cn:glm", "opencode:hy4", "qoder-cn:x", "cn:kimi"}
+	got := filterModelIDsByRealm(ids, []string{"cn"})
+	if !reflect.DeepEqual(got, []string{"cn:glm", "cn:kimi"}) {
+		t.Fatalf("filter cn=%v", got)
+	}
+	if got := filterModelIDsByRealm(ids, []string{"global"}); len(got) != 0 {
+		t.Fatalf("filter global=%v want empty", got)
 	}
 }

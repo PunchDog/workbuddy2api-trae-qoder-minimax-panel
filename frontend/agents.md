@@ -5,6 +5,14 @@
 > 2026-11-22 订阅导入：新增第 9 个视图 `views/ImportView.vue`（四工具一键导入）；
 > `ModelsView.vue` 模型明细新增「启用」开关列 + 已开启 KPI，走 `model_switches` GET/POST；
 > `types.ts` 增 `ModelEntry.enabled` 与导入相关类型；`apiPaths.test.ts` 自动守卫新端点白名单。
+>
+> 2026-12-01 工具导入新增「域选择」：只导入「所选域 ∩ 激活模型」。后端 `import/targets` 额外返回
+> `realms`（域=模型 id 首个冒号前前缀，count=激活数）；`import/run` 新增 `realms` 参数按前缀过滤，
+> 缺省不过滤（兼容旧调用）、显式空数组或无命中返回 400。前端 `ImportView.vue` 以多选（默认全选）呈现。
+>
+> 2026-12-01 导入清理口径修正：旧条目判定由「base_url 精确相同」放宽为「与网关同 origin
+> （协议+主机+端口，不论 `/v1`、`/opencode/v1` 等路径）」或带 `wb2a:` 前缀，避免历史导入
+> （如 `/opencode/v1` 入口）的模型在再次导入后残留；不同 origin 的网关/外部来源仍保留。
 
 ## 1. 目录职责
 

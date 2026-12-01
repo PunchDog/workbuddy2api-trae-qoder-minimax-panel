@@ -173,6 +173,11 @@ export interface ModelSwitchesResponse {
   default: boolean
   models: Record<string, boolean>
 }
+/** 导入页可选域：id 为模型 id 首个冒号前前缀（cn/opencode/qoder-cn…），count 为已激活模型数。 */
+export interface ImportRealm {
+  id: string
+  count: number
+}
 /** GET /panel/api/import/targets */
 export interface ImportTarget {
   id: string
@@ -186,11 +191,14 @@ export interface ImportTargetsResponse {
   ok: boolean
   targets: ImportTarget[]
   base_url: string
+  realms?: ImportRealm[]
 }
 /** POST /panel/api/import/run */
 export interface ImportRunRequest {
   target: string
   context_windows?: number[]
+  /** 选中域集合；缺省表示不过滤（全部域），为空数组会被后端拒绝。 */
+  realms?: string[]
 }
 export interface ImportRunResponse {
   ok: boolean

@@ -70,6 +70,7 @@ func TestModelSwitchAndImportRoutes(t *testing.T) {
 	var tResp struct {
 		OK      bool           `json:"ok"`
 		Targets []importTarget `json:"targets"`
+		Realms  []importRealm  `json:"realms"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &tResp); err != nil {
 		t.Fatal(err)
@@ -91,6 +92,15 @@ func TestModelSwitchAndImportRoutes(t *testing.T) {
 		t.Errorf("CodeBuddy target=%+v，期望 kind=workbuddy path=%s", codebuddy, wantPath)
 	}
 
+	// import/targets 附带域及激活模型数：V1ModelIDs 的 cn:glm-5.2 / opencode:hy4 各计 1。
+	realmCounts := make(map[string]int, len(tResp.Realms))
+	for _, rl := range tResp.Realms {
+		realmCounts[rl.ID] = rl.Count
+	}
+	if realmCounts["cn"] != 1 || realmCounts["opencode"] != 1 || len(realmCounts) != 2 {
+		t.Errorf("realms=%+v，期望 cn=1 opencode=1", tResp.Realms)
+	}
+
 	// POST import/run：非法 target 提前返回 400，不触碰用户配置。
 	rec = httptest.NewRecorder()
 	p.ServeHTTP(rec, authReq(http.MethodPost, "/panel/api/import/run", `{"target":"nonexistent"}`))
@@ -109,6 +119,7 @@ func TestImportRunCodeBuddy(t *testing.T) {
 	}
 	existing := []map[string]any{
 		{"id": "old:1", "name": "wb2a:old", "url": "http://other/v1"},
+		{"id": "legacy:x", "name": "opencode:x", "url": "http://127.0.0.1:7863/opencode/v1"},
 		{"id": "keep:1", "name": "other:keep", "url": "http://other/v1"},
 	}
 	raw, err := json.Marshal(existing)
@@ -136,7 +147,7 @@ func TestImportRunCodeBuddy(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
 		t.Fatal(err)
 	}
-	if !res.OK || res.RemovedOld != 1 || res.Added != 2 || res.Total != 3 || res.ConfigPath != configPath {
+	if !res.OK || res.RemovedOld != 2 || res.Added != 2 || res.Total != 3 || res.ConfigPath != configPath {
 		t.Fatalf("result unexpected: %+v", res)
 	}
 
@@ -160,6 +171,62 @@ func TestImportRunCodeBuddy(t *testing.T) {
 	}
 	if string(backup) != string(original) {
 		t.Error("备份内容应与导入前配置一致")
+	}
+}
+
+// TestImportRunRealmFilter 验证按域过滤：只写所选域下的激活模型；空域/无模型域拒绝；不传 realms 兼容全量。
+func TestImportRunRealmFilter(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	p := New(Config{
+		GatewayBaseURL: "http://127.0.0.1:7863/v1",
+		V1ModelIDs:     func() []string { return []string{"cn:glm-5.2", "opencode:hy4", "qoder-cn:q1"} },
+		APIKey:         "test_key",
+	})
+	run := func(body string) (*httptest.ResponseRecorder, importRunResult) {
+		req := httptest.NewRequest(http.MethodPost, "/panel/api/import/run", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer test_key")
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		var res importRunResult
+		_ = json.Unmarshal(rec.Body.Bytes(), &res)
+		return rec, res
+	}
+
+	// 只选 opencode：仅写该域模型。
+	rec, res := run(`{"target":"codebuddy","realms":["opencode"]}`)
+	if rec.Code != http.StatusOK || !res.OK || res.Added != 1 {
+		t.Fatalf("filter opencode: code=%d res=%+v", rec.Code, res)
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".codebuddy", "models.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var models []map[string]any
+	if err := json.Unmarshal(raw, &models); err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 1 || models[0]["id"] != "opencode:hy4" {
+		t.Fatalf("models=%+v，期望仅 opencode:hy4", models)
+	}
+
+	// 显式空域：400，且不写配置。
+	rec, _ = run(`{"target":"codebuddy","realms":[]}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("空域 code=%d want 400", rec.Code)
+	}
+
+	// 所选域无激活模型：400。
+	rec, _ = run(`{"target":"codebuddy","realms":["global"]}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("无模型域 code=%d want 400", rec.Code)
+	}
+
+	// 不传 realms：兼容旧行为，导入全部激活模型。
+	rec, res = run(`{"target":"codebuddy"}`)
+	if rec.Code != http.StatusOK || !res.OK || res.Added != 3 {
+		t.Fatalf("不传 realms: code=%d res=%+v want added=3", rec.Code, res)
 	}
 }
 

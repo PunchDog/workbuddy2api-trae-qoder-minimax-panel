@@ -4,6 +4,8 @@
 // / workbuddyai（~/.workbuddy-ai）/ codebuddy（~/.codebuddy）。qoder 系写 settings.json 的 providers 段，
 // WorkBuddy 与 CodeBuddy 写顶层数组 models.json。规则沿用 token-plan-import skill：
 // 同来源旧条目先清理、显示名加 wb2a: 前缀、思考模式默认 high、写前 .bak 备份、失败回滚。
+// 「同来源」= 与本网关 base_url 同 origin（协议+主机+端口，不论 /v1、/opencode/v1 等路径）
+// 或显示名带 wb2a: 前缀——后者兜住网关换地址后的历史残留。
 // 写入用户目录配置属敏感操作：仅本机面板鉴权后可调，密钥不明文回显到日志。
 package panel
 
@@ -12,8 +14,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -104,11 +108,87 @@ func (p *Panel) resolveTargets() []importTarget {
 	return out
 }
 
-// importTargets GET：工具列表与当前检测状态。
+// importRealm 单个域及其当前激活模型数（供导入页域选择）。
+type importRealm struct {
+	ID    string `json:"id"`    // 域标识（模型 id 首个冒号前前缀，如 cn/opencode/qoder-cn）
+	Count int    `json:"count"` // 该域下当前激活（未被开关台账关闭）的模型数
+}
+
+// modelRealm 取模型 id 首个冒号前的前缀作为「域」；无冒号或冒号在首位时返回空串（不归任何域）。
+func modelRealm(id string) string {
+	if i := strings.IndexByte(id, ':'); i > 0 {
+		return id[:i]
+	}
+	return ""
+}
+
+// activeRealms 汇总当前激活模型按域计数，域按字典序稳定输出。
+func activeRealms(ids []string) []importRealm {
+	counts := map[string]int{}
+	for _, id := range ids {
+		if r := modelRealm(id); r != "" {
+			counts[r]++
+		}
+	}
+	order := make([]string, 0, len(counts))
+	for r := range counts {
+		order = append(order, r)
+	}
+	sort.Strings(order)
+	out := make([]importRealm, 0, len(order))
+	for _, r := range order {
+		out = append(out, importRealm{ID: r, Count: counts[r]})
+	}
+	return out
+}
+
+// normalizeImportRealms 归一化导入域选择：nil 表示不过滤（兼容旧调用）；去空白、去重。
+// 显式传入但归零后为空 → 报错（至少选择一个域）。
+func normalizeImportRealms(selected *[]string) ([]string, error) {
+	if selected == nil {
+		return nil, nil
+	}
+	seen := make(map[string]bool, len(*selected))
+	out := make([]string, 0, len(*selected))
+	for _, r := range *selected {
+		r = strings.TrimSpace(r)
+		if r == "" || seen[r] {
+			continue
+		}
+		seen[r] = true
+		out = append(out, r)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("realms 至少选择一个域")
+	}
+	return out, nil
+}
+
+// filterModelIDsByRealm 仅保留域命中所选集合的模型 id。
+func filterModelIDsByRealm(ids []string, realms []string) []string {
+	allow := make(map[string]bool, len(realms))
+	for _, r := range realms {
+		allow[r] = true
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if allow[modelRealm(id)] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// importTargets GET：工具列表与当前检测状态，附带可导入的域及激活模型数。
 func (p *Panel) importTargets(w http.ResponseWriter, r *http.Request) {
+	realms := []importRealm{}
+	if p.cfg.V1ModelIDs != nil {
+		realms = activeRealms(p.cfg.V1ModelIDs())
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "targets": p.resolveTargets(),
 		"base_url": p.gatewayBaseURL(),
+		"realms":   realms,
 	})
 }
 
@@ -138,8 +218,9 @@ func (p *Panel) importRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Target         string `json:"target"`
-		ContextWindows *[]int `json:"context_windows"`
+		Target         string    `json:"target"`
+		ContextWindows *[]int    `json:"context_windows"`
+		Realms         *[]string `json:"realms"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
@@ -182,7 +263,21 @@ func (p *Panel) importRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 域过滤：只导入「选中域 ∩ 激活模型」。V1ModelIDs 已剔除开关台账关闭项，
+	// 这里再按 id 前缀（域）收敛；未传 realms 视为不过滤（兼容旧调用）。
+	realms, err := normalizeImportRealms(body.Realms)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	ids := p.cfg.V1ModelIDs()
+	if realms != nil {
+		ids = filterModelIDsByRealm(ids, realms)
+		if len(ids) == 0 {
+			writeErr(w, http.StatusBadRequest, "所选域下没有可用模型")
+			return
+		}
+	}
 	base := p.gatewayBaseURL()
 	start := time.Now()
 	var res importRunResult
@@ -203,9 +298,34 @@ func (p *Panel) importRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// staleBySource 判断条目是否为本来源旧条目（同 base_url 端点 或 带 wb2a: 前缀的历史残留）。
+// sameGatewayOrigin 判断候选地址与本网关 base 是否同 origin（协议 + 主机 + 端口）。
+// 与路径无关：/v1、/opencode/v1 等入口都指向同一网关，历史导入写下的条目也按本来源处理。
+func sameGatewayOrigin(base, candidate string) bool {
+	b, err := url.Parse(strings.TrimSpace(base))
+	if err != nil || b.Scheme == "" || b.Host == "" {
+		return false
+	}
+	c, err := url.Parse(strings.TrimSpace(candidate))
+	if err != nil || c.Scheme == "" || c.Host == "" {
+		return false
+	}
+	return strings.EqualFold(b.Scheme, c.Scheme) && strings.EqualFold(b.Host, c.Host)
+}
+
+// sameGatewaySource 判定地址是否属于本网关：字符串精确相同或同 origin（解析失败时只认精确相同）。
+func sameGatewaySource(base, candidate string) bool {
+	if strings.TrimSpace(base) == "" || strings.TrimSpace(candidate) == "" {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(base), strings.TrimSpace(candidate)) {
+		return true
+	}
+	return sameGatewayOrigin(base, candidate)
+}
+
+// staleBySource 判断条目是否为本来源旧条目（同网关 origin 端点 或 带 wb2a: 前缀的历史残留）。
 func staleBySource(base string, urlVal string, name string) bool {
-	if strings.EqualFold(strings.TrimSpace(urlVal), strings.TrimSpace(base)) {
+	if sameGatewaySource(base, urlVal) {
 		return true
 	}
 	return strings.HasPrefix(strings.TrimSpace(name), wb2aSourcePrefix+":")
@@ -276,7 +396,7 @@ func (p *Panel) writeQoder(t importTarget, ids []string, base, apiKey string, co
 			continue
 		}
 		baseVal, _ := pm["baseUrl"].(string)
-		if strings.EqualFold(strings.TrimSpace(baseVal), strings.TrimSpace(base)) {
+		if sameGatewaySource(base, baseVal) {
 			delete(providers, pid)
 			res.RemovedOld++
 			continue
