@@ -15,17 +15,6 @@ export function esc(value: unknown): string {
     .replace(/'/g, '&#39;')
 }
 
-/** 秒 → 「2时00分 / 1时00分 / 30秒」。 */
-export function dur(seconds: number): string {
-  const sec = Math.max(0, Math.round(seconds))
-  const h = Math.floor(sec / 3600)
-  const m = Math.floor((sec % 3600) / 60)
-  const s = sec % 60
-  return h ? h + '时' + String(m).padStart(2, '0') + '分'
-    : m ? m + '分' + String(s).padStart(2, '0') + '秒'
-      : s + '秒'
-}
-
 /** 解析后端时间；空/零值/非法返回 0。 */
 export function parseAPITime(value: unknown): number {
   const text = String(value || '')

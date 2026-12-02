@@ -1,5 +1,19 @@
 # 变更日志
 
+## 2026-11-04（v1.15.5 – v1.15.8-panel）
+
+### Qoder 额度归属：改成只说有证据的话
+
+- 旧实现对 `claimed` / `already` / `claimable` 一律回 `shared_person`，于是每个号都挂着「服务端判定同人」——但实测服务端从没判过这两个号同人：两号看到同一条 campaign，`grantId` / `claimedAt` 各不相同，各自 +100，余额也各自独立。现在只有拿到本号自己的 `grantId` 才叫 `isolated`，只有服务端明确回 `SAME_PERSON_ALREADY_CLAIMED`（或额度归属另有其人）才叫 `shared_person`，其余一律 `unknown`（归属未核实）。
+- POST 侧补上 `already` 的只读归属探测（`GET .../campaigns/{cid}/reward`）：上游对同一人组的所有号返回同一条已领活动，「already」不等于「本号领过」。不问就会出现「同一个号两个说法」和「+100 虚记」。
+- 不再拿 `agentAccountScope` 猜分组（实测两个号 scope 不同却共享一份额度）；号池里的 scope 改为按账号自身解析（原来读的是主文件的 scope，会记错号）。
+- 「本次尝试」块不再逐号重列上方表格已有的状态与积分，只画汇总（分桶计数 / 实际入账 / 额度组 / 本轮顺序）。
+
+### 可观测与首屏
+
+- Qoder 每日活动不是 10:00 准时下发，而「上游还没下发」此前完全静默（日志一条都没有）。现在 `pending` 也留痕，活动窗口内的重试节奏加密到 5 分钟。
+- 面板进页慢：首屏三条渲染链各自独立请求同一批慢接口（`qoder/usage` 被并发打 4 次、`workbuddy/usage` 3 次，最慢的 `checkin-status` 2.6s）。现在前端合并在途请求，服务端加 15s 短 TTL 缓存。
+
 ## 2026-11-11
 
 ### Qoder 每日额度

@@ -68,3 +68,4 @@ frontend/dist/*
 deliverables/
 frontend/tmp-ui.png
 .github/
+.workbuddy/

@@ -441,11 +441,12 @@ export interface OfficialUsageResponse {
 }
 
 /** ---------------------------------------------------------------------------
- * T06 统计端点契约（与 internal/panel/stats.go 一一对应）
+ * T06 统计端点的数据形状（Go 侧 `internal/panel/stats.go` 响应体的子集）。
+ * J7 删掉三张统计图后前端不再请求这三个端点，此处只保留
+ * `src/utils/statsCharts.ts` 与 `tests/stats.test.ts` 断言口径所需的形状。
  * ------------------------------------------------------------------------- */
 
 export type StatsMetric = 'credits' | 'tokens' | 'requests'
-export type TimeseriesGranularity = 'auto' | 'hour' | 'day'
 
 export interface TimeseriesPoint {
   t: string
@@ -462,25 +463,6 @@ export interface TimeseriesCoverage {
   days_without_hour_data: number
   missing_intervals: number
   credit_samples: number
-}
-
-export interface TimeseriesResponse {
-  metric: StatsMetric
-  granularity: Exclude<TimeseriesGranularity, 'auto'>
-  timezone: 'Local'
-  from: string
-  to: string
-  points: TimeseriesPoint[]
-  coverage: TimeseriesCoverage
-  note: string
-  source: 'usage'
-  generated: string
-}
-
-export interface HeatmapQuery {
-  weeks?: number
-  metric?: StatsMetric
-  realm?: string
 }
 
 /** weekday 采用 Go time.Weekday 编号：Sunday=0 … Saturday=6，前端映射周一首列。 */
@@ -500,20 +482,6 @@ export interface HeatmapCoverage {
   scope: 'hour'
 }
 
-export interface HeatmapResponse {
-  weeks: number
-  from: string
-  to: string
-  timezone: 'Local'
-  cells: HeatmapCell[]
-  max: number
-  coverage: HeatmapCoverage
-  note: string
-  generated: string
-}
-
-export type BreakdownDimension = 'tool' | 'model' | 'account'
-
 export interface BreakdownItem {
   key: string
   label: string
@@ -522,14 +490,4 @@ export interface BreakdownItem {
   requests: number
   share_percent: number
   credit_samples: number
-}
-
-export interface BreakdownResponse {
-  dimension: BreakdownDimension
-  metric: StatsMetric
-  total: number
-  items: BreakdownItem[]
-  excluded: Array<{ key: string; reason: string }>
-  note: string
-  generated: string
 }
