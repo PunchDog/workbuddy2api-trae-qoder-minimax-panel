@@ -410,8 +410,9 @@ type requestTrace struct {
 	id    string
 	start time.Time
 	stat  *chatStat
-	// path 本次请求命中的接口路径（/v1/chat/completions、/v1/responses 或
-	// /opencode/v1/chat/completions），供归档事件区分协议入口——日志口径必须能分辨。
+	// path 本次请求命中的接口路径（/v1/chat/completions 或 /v1/responses），
+	// 供归档事件区分协议入口——日志口径必须能分辨。opencode: 前缀的请求同样落这两个
+	// 路径，靠 stat.uid=opencode 与 model 区分，不另设入口。
 	path string
 	// 调用来源，进入 handler 时一次性采集（见 ServeHTTP / captureClientInfo）。
 	clientIP  string

@@ -4,7 +4,7 @@
 // / workbuddyai（~/.workbuddy-ai）/ codebuddy（~/.codebuddy）。qoder 系写 settings.json 的 providers 段，
 // WorkBuddy 与 CodeBuddy 写顶层数组 models.json。规则沿用 token-plan-import skill：
 // 同来源旧条目先清理、显示名加 wb2a: 前缀、思考模式默认 high、写前 .bak 备份、失败回滚。
-// 「同来源」= 与本网关 base_url 同 origin（协议+主机+端口，不论 /v1、/opencode/v1 等路径）
+// 「同来源」= 与本网关 base_url 同 origin（协议+主机+端口，不论挂什么路径）
 // 或显示名带 wb2a: 前缀——后者兜住网关换地址后的历史残留。
 // 写入用户目录配置属敏感操作：仅本机面板鉴权后可调，密钥不明文回显到日志。
 package panel
@@ -299,7 +299,7 @@ func (p *Panel) importRun(w http.ResponseWriter, r *http.Request) {
 }
 
 // sameGatewayOrigin 判断候选地址与本网关 base 是否同 origin（协议 + 主机 + 端口）。
-// 与路径无关：/v1、/opencode/v1 等入口都指向同一网关，历史导入写下的条目也按本来源处理。
+// 与路径无关：同一网关的不同路径前缀都指向本来源，历史导入写下的条目同样按本来源处理。
 func sameGatewayOrigin(base, candidate string) bool {
 	b, err := url.Parse(strings.TrimSpace(base))
 	if err != nil || b.Scheme == "" || b.Host == "" {

@@ -1,10 +1,11 @@
-// Package server 的 opencode-go 透明转发通道。
+// Package server 的 opencode-go 内部转发通道。
 //
-// 为什么单独一个路径而不是塞进 /v1/chat/completions：
+// 为什么单独一条管线而不是并进号池：
 //   - opencode-go（https://opencode.ai/inference/go/v1）是 OpenAI 兼容协议，
 //     但要求每请求带 x-opencode-session；直连缺该头返回 400 MissingSessionID。
-//   - WorkBuddy / Qoder 等客户端无法注入该头，因此这条路径不套 withAuth。
-//     上游 Key 优先级：配置 opencode.api_key（热生效）> 调用方 Authorization >
+//   - 调用方只要在 /v1/* 的 model 上带 `opencode:` 前缀即可进入本通道，会话头由
+//     转发层统一派生与注入；鉴权、请求指标、错误分类与其他模型同一条口径。
+//   - 上游 Key 优先级：配置 opencode.api_key（热生效）> 调用方 Authorization >
 //     环境变量 OPEN_CODE_TOKEN_PLAN_API_KEY 兜底（调用方没带或带的是网关 Key 时）。
 //   - 与 cn/global/trae/minimax/qoder 号池完全隔离：不参与选号、冷却、熔断，
 //     避免把订阅额度问题混进号池健康度。chat/completions 单独计入网关用量
@@ -17,7 +18,6 @@ import (
 	"encoding/json"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -32,9 +32,8 @@ import (
 const (
 	// openCodeDefaultBase opencode-go 官方推理端点（provider baseURL 同源）。
 	openCodeDefaultBase = "https://opencode.ai/inference/go/v1"
-	// openCodePathPrefix 本网关暴露的转发前缀；SDK 在该前缀后拼 /chat/completions、/models。
-	// 例：http://127.0.0.1:7863/opencode/v1/chat/completions
-	openCodePathPrefix = "/opencode/v1"
+	// openCodeRemovedPathPrefix 已下线的旧对外前缀，仅用于 410 应答。
+	openCodeRemovedPathPrefix = "/opencode/v1"
 	// openCodeModelPrefix v1 路由协议前缀：/v1/chat/completions 的 model 带此前缀时
 	// 转交 opencode 通道；剥掉后的裸串即上游原始模型 ID（面板列表 raw_id 同口径）。
 	openCodeModelPrefix = "opencode:"
@@ -49,14 +48,14 @@ const (
 
 // OpenCodeConfig opencode-go 转发通道配置。
 type OpenCodeConfig struct {
-	// Enabled 是否挂载 /opencode/v1/* 转发（缺省 true）。
+	// Enabled 是否启用 `opencode:` 前缀分流（缺省 true）。
 	Enabled bool `json:"enabled"`
 	// BaseURL 上游基址；空 = openCodeDefaultBase。
 	BaseURL string `json:"base_url"`
 	// Timeout 等上游响应头的时长（如 "300s"）；空/非法 = 缺省 300s。
 	Timeout string `json:"timeout"`
 	// APIKey opencode 上游 Key（OPEN_CODE_TOKEN_PLAN_API_KEY / providers[].apiKey）。
-	// 配置后 /opencode/v1 转发一律用它（优先于调用方自带 Key），经 livecfg 热生效；
+	// 配置后 opencode 通道转发一律用它（优先于调用方自带 Key），经 livecfg 热生效；
 	// 用量页也据此查订阅配额。空 = 转发沿用调用方 Key（缺省回退 env），用量页提示去配置。
 	APIKey string `json:"api_key"`
 	// UsageURL 用量查询端点；空 = 面板侧回落 https://opencode.ai/zen/go/v1/usage。
@@ -86,16 +85,23 @@ func (h *Handler) opencodeHTTPClient() *http.Client {
 	return h.opencodeClientInst
 }
 
+// opencodeGoneHandler 应答已下线的旧前缀：不转发，只回 410 与迁移指引，
+// 让老客户端看到明确原因而不是裸 404。
+func (h *Handler) opencodeGoneHandler(w http.ResponseWriter, r *http.Request) {
+	writeOpenAIError(w, http.StatusGone, "opencode_endpoint_removed",
+		"该端点已下线：请改用 POST /v1/chat/completions（或 /v1/responses），"+
+			"并把 model 写成 \"opencode:<模型ID>\"；可用模型见 GET /v1/models")
+}
+
 // routeOpenCodeModel 接管 /v1/chat/completions 里 model 带 opencode: 前缀的请求。
 // 剥掉前缀得到上游原始模型 ID（面板 /panel/api/models 的 raw_id 同口径），
 // 改写后的 body 由 opencodeProxy 转发；上游 Key 沿用其「配置 opencode.api_key >
 // 调用方 Authorization > env 兜底」优先级，不把网关 Key 误发给第三方。
-// 通道关闭 / 非该前缀 / 非法 JSON / 空裸名一律交回主链路原有口径。
+//
+// 只做前缀识别与改写，不看通道开关：开关由调用方判定（关闭时回明确的
+// opencode_disabled），避免「带前缀却报模型不存在」这类误导性错误。
+// 非该前缀 / 非法 JSON / 空裸名一律交回主链路原有口径。
 func (h *Handler) routeOpenCodeModel(body []byte) ([]byte, bool) {
-	// 通道关闭时不接管，让主链路按既有「模型不可用」口径报错。
-	if !h.cfg.OpenCode.Enabled {
-		return body, false
-	}
 	var obj map[string]any
 	if json.Unmarshal(body, &obj) != nil {
 		return body, false
@@ -114,28 +120,25 @@ func (h *Handler) routeOpenCodeModel(body []byte) ([]byte, bool) {
 	return out, true
 }
 
-// opencodeProxy 处理 /opencode/v1/*：重写路径后转发到 opencode-go，并注入会话头。
+// opencodeProxy 把一次已通过 /v1 入口鉴权的请求转发到 opencode-go，并注入会话头。
+//
+// rel 是相对上游 base 的子路径（当前恒为 "/chat/completions"），由调用方显式给出；
+// 转发层不依赖入站 URL 形态，入口怎么变都不会让上游路径跟着漂。
 //
 // 会话头取值优先级（恒非空，上游缺头即 400）：
-//  1. 客户端自带 x-opencode-session（清洗后）—— opencode CLI 直连时会有；
+//  1. 客户端自带 x-opencode-session（清洗后）—— 手工指定会话时会有；
 //  2. body 的 conversation_id / prompt_cache_key / 内容派生键（session.ExtractKey），
 //     保证同一会话多轮复用同一 session，保住上游前缀缓存；
 //  3. 以上都拿不到时生成随机 32 hex，兜底满足「头必须存在」。
-func (h *Handler) opencodeProxy(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) opencodeProxy(w http.ResponseWriter, r *http.Request, rel string) {
 	if !h.cfg.OpenCode.Enabled {
 		writeOpenAIError(w, http.StatusServiceUnavailable, "opencode_disabled",
 			"opencode-go 转发通道未启用（opencode.enabled=false）")
 		return
 	}
-	// 纵深防御：本通道不套 withAuth，服务端会注入配置里的上游 Key，故只接受本机回环
-	// 调用。listen 已绑 127.0.0.1 时此处恒真；若将来误配 0.0.0.0，这道闸仍能挡住外部
-	// 借用 Key 刷上游。opencode: 前缀复用本通道的调用也来自本机，不受影响。
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err != nil || !net.ParseIP(host).IsLoopback() {
-		writeOpenAIError(w, http.StatusForbidden, "opencode_loopback_only",
-			"opencode-go 转发仅允许本机回环调用")
-		return
-	}
+	// 鉴权在 /v1 入口由 withAuth 完成（api_key 非空时校验网关 Key）。本层只做转发，
+	// 不再做本机回环限制：统一入口后，远程客户端持有效网关 Key 即可使用 opencode: 模型，
+	// 与其他模型的行为保持一致。
 	started := time.Now()
 
 	base := strings.TrimSpace(h.cfg.OpenCode.BaseURL)
@@ -161,17 +164,16 @@ func (h *Handler) opencodeProxy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 路径重写：/opencode/v1/chat/completions → {base}/chat/completions
-	rel := strings.TrimPrefix(r.URL.Path, openCodePathPrefix)
-	if rel == "" {
-		rel = "/"
+	// 子路径由调用方给出：{base} + rel。
+	if !strings.HasPrefix(rel, "/") {
+		rel = "/" + rel
 	}
 	target := base + rel
 	if r.URL.RawQuery != "" {
 		target += "?" + r.URL.RawQuery
 	}
 
-	// 仅 POST chat/completions 计用量；/models 等其余路径原样转发不入桶。
+	// 仅 POST chat/completions 计用量；其余子路径原样转发不入桶。
 	record := r.Method == http.MethodPost && rel == "/chat/completions"
 
 	// 单次解析：仅「会话头为空需从 body 派生」或「chat 需记账」时 Unmarshal 一次，

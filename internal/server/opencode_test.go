@@ -35,7 +35,7 @@ func TestOpenCodeProxyChat(t *testing.T) {
 
 	h := newOpenCodeHandler(t, up.URL, true)
 	body := `{"model":"hy4-flash-free","conversation_id":"conv-123","messages":[]}`
-	req := opencodeTestRequest("POST", "/opencode/v1/chat/completions", strings.NewReader(body))
+	req := opencodeChatRequest(body)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer sk-upstream-key")
 	rec := httptest.NewRecorder()
@@ -56,8 +56,16 @@ func TestOpenCodeProxyChat(t *testing.T) {
 	if gotCT != "application/json" {
 		t.Errorf("Content-Type=%q", gotCT)
 	}
-	if gotBody != body {
-		t.Errorf("body=%q want %q", gotBody, body)
+	// opencode: 前缀被剥掉后 body 会重新序列化（字段顺序不保证），按 JSON 值比较。
+	var sent map[string]any
+	if err := json.Unmarshal([]byte(gotBody), &sent); err != nil {
+		t.Fatalf("上游 body 非法 JSON: %v body=%s", err, gotBody)
+	}
+	if sent["model"] != "hy4-flash-free" {
+		t.Errorf("上游 model=%v want hy4-flash-free（opencode: 前缀应被剥掉）", sent["model"])
+	}
+	if sent["conversation_id"] != "conv-123" {
+		t.Errorf("上游 conversation_id=%v want conv-123", sent["conversation_id"])
 	}
 	if !strings.Contains(rec.Body.String(), "chatcmpl-x") {
 		t.Errorf("response not passed through: %s", rec.Body.String())
@@ -74,7 +82,7 @@ func TestOpenCodeProxyIncomingSessionWins(t *testing.T) {
 
 	h := newOpenCodeHandler(t, up.URL, true)
 	body := `{"model":"x","conversation_id":"conv-body","messages":[]}`
-	req := opencodeTestRequest("POST", "/opencode/v1/chat/completions", strings.NewReader(body))
+	req := opencodeChatRequest(body)
 	// 客户端自带头优先于 body，且清洗首尾空白与控制字符。
 	req.Header.Set("X-Opencode-Session", "  ses-abc\r\n ")
 	rec := httptest.NewRecorder()
@@ -96,7 +104,7 @@ func TestOpenCodeProxyGeneratedSession(t *testing.T) {
 	h := newOpenCodeHandler(t, up.URL, true)
 	// 无 conversation_id / prompt_cache_key：从消息内容派生稳定键，恒非空。
 	body := `{"model":"x","messages":[{"role":"user","content":"hello"}]}`
-	req := opencodeTestRequest("POST", "/opencode/v1/chat/completions", strings.NewReader(body))
+	req := opencodeChatRequest(body)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 
@@ -108,30 +116,40 @@ func TestOpenCodeProxyGeneratedSession(t *testing.T) {
 	}
 }
 
-func TestOpenCodeProxyModelsAndQuery(t *testing.T) {
-	var gotTarget string
+// TestOpenCodeLegacyPrefixGone 已下线的旧前缀：任何方法都必须拿到 410 与迁移指引，
+// 且绝不转发到上游（不能继续当作借用上游 Key 的旁路）。
+func TestOpenCodeLegacyPrefixGone(t *testing.T) {
+	var calls int
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotTarget = r.URL.RequestURI()
+		calls++
 		fmt.Fprint(w, `{"object":"list","data":[]}`)
 	}))
 	defer up.Close()
 
 	h := newOpenCodeHandler(t, up.URL, true)
-	req := opencodeTestRequest("GET", "/opencode/v1/models?limit=5", nil)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-
-	if gotTarget != "/models?limit=5" {
-		t.Errorf("upstream URI=%q want /models?limit=5", gotTarget)
+	cases := []struct{ method, target string }{
+		{"POST", "/opencode/v1/chat/completions"},
+		{"GET", "/opencode/v1/models?limit=5"},
 	}
-	if rec.Code != http.StatusOK {
-		t.Errorf("code=%d", rec.Code)
+	for _, tc := range cases {
+		req := opencodeTestRequest(tc.method, tc.target, strings.NewReader(`{"model":"x"}`))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusGone {
+			t.Fatalf("%s %s code=%d want 410 body=%s", tc.method, tc.target, rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "opencode_endpoint_removed") {
+			t.Errorf("%s 缺少迁移码: %s", tc.target, rec.Body.String())
+		}
+	}
+	if calls != 0 {
+		t.Errorf("旧前缀仍触达上游 %d 次", calls)
 	}
 }
 
 func TestOpenCodeProxyDisabled(t *testing.T) {
 	h := newOpenCodeHandler(t, "http://127.0.0.1:1", false)
-	req := opencodeTestRequest("POST", "/opencode/v1/chat/completions", strings.NewReader(`{}`))
+	req := opencodeChatRequest(`{"model":"x","messages":[]}`)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 
@@ -156,7 +174,7 @@ func TestOpenCodeProxySSEStream(t *testing.T) {
 	defer up.Close()
 
 	h := newOpenCodeHandler(t, up.URL, true)
-	req := opencodeTestRequest("POST", "/opencode/v1/chat/completions", strings.NewReader(`{"model":"x","messages":[]}`))
+	req := opencodeChatRequest(`{"model":"x","messages":[]}`)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 
@@ -201,7 +219,7 @@ func TestOpenCodeProxyKeyPriority(t *testing.T) {
 				APIKey:   tc.gwKey,
 				OpenCode: OpenCodeConfig{Enabled: true, BaseURL: up.URL, APIKey: tc.cfgKey},
 			})
-			req := opencodeTestRequest("POST", "/opencode/v1/chat/completions", strings.NewReader(`{"model":"x","messages":[]}`))
+			req := opencodeChatRequest(`{"model":"x","messages":[]}`)
 			if tc.clientAuth != "" {
 				req.Header.Set("Authorization", tc.clientAuth)
 			}
@@ -231,7 +249,7 @@ func TestOpenCodeProxyKeyHotReload(t *testing.T) {
 	h := NewHandler(Config{Live: live, OpenCode: OpenCodeConfig{Enabled: true, BaseURL: up.URL}})
 	do := func() {
 		t.Helper()
-		req := opencodeTestRequest("POST", "/opencode/v1/chat/completions", strings.NewReader(`{"model":"x","messages":[]}`))
+		req := opencodeChatRequest(`{"model":"x","messages":[]}`)
 		req.Header.Set("Authorization", "Bearer sk-client")
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
@@ -282,8 +300,9 @@ func TestRouteOpenCodeModel(t *testing.T) {
 		{"全空白裸名不接管", true, `{"model":"opencode:   ","messages":[]}`, false, ""},
 		// model 不是字符串时按无前缀处理。
 		{"非字符串model不接管", true, `{"model":123,"messages":[]}`, false, ""},
-		// 通道关闭时即使带前缀也不接管，维持既有 disabled 口径。
-		{"通道关闭不接管", false, `{"model":"opencode:hy4-flash-free","messages":[]}`, false, ""},
+		// 通道开关不再影响前缀识别：关闭时由 /v1 入口回 503 opencode_disabled，
+		// 本函数仍应剥前缀（否则「关闭」会被误报成「模型不存在」）。
+		{"通道关闭仍识别前缀", false, `{"model":"opencode:hy4-flash-free","messages":[]}`, true, "hy4-flash-free"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

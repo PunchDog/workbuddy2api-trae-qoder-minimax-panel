@@ -540,7 +540,7 @@ func (p *Panel) models(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// OpenCode 转发通道：与 /opencode/v1/models 同源，动态拉取后加 opencode: 前缀。
+	// OpenCode 通道：目录与转发同一上游，动态拉取后加 opencode: 前缀。
 	// 不进号池、不参与路由统计；单个可选通道失败不拖垮整张模型表。
 	if p.cfg.LoadConfig != nil {
 		if cfgAny, err := p.cfg.LoadConfig(); err == nil {

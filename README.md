@@ -370,22 +370,23 @@ opencode
 - 默认模型自动选 `is_default` 且支持工具调用的条目（opencode 的 agent 循环依赖工具调用）。
 - **号池或模型目录变化后重跑脚本即可**；脚本对空目录/鉴权失败会如实报错退出，不生成假名单。
 - opencode 对所有 provider 发送的 `x-opencode-session`（值为会话 ID）会被面板识别：映射为会话标识（注入上游 `X-Conversation-ID`）、作为会话粘性键（同一会话多轮复用同一账号），并原样透传 `X-Opencode-Session` 给上游。请求体自带 `conversation_id` / `prompt_cache_key` 时以 body 值为准；面板不再自动生成或注入 `prompt_cache_key`，客户端未传时不会额外补会话级前缀缓存键。
-- 不接号池的 opencode-go 直连场景见下节 `/opencode/v1` 转发通道。
+- 不接号池的 opencode-go 通道见下节：统一 `/v1` 入口 + `opencode:` 模型前缀。
 
-### opencode-go 转发通道 `/opencode/v1`
+### opencode-go 通道（`opencode:` 前缀）
 
-把 `https://opencode.ai/inference/go/v1`（opencode 的 Go 订阅推理端点）以 OpenAI 兼容形态透传出来，**自动注入 `x-opencode-session`**——WorkBuddy / Qoder 这类客户端不会自己发该头，直连 Go 会 400 `MissingSessionID`。
+把 `https://opencode.ai/inference/go/v1`（opencode 的 Go 订阅推理端点）并进统一入口：在 `/v1/chat/completions`（或 `/v1/responses`）里把 `model` 写成 `opencode:<裸模型ID>`，网关自动注入 `x-opencode-session`——WorkBuddy / Qoder 这类客户端不会自己发该头，直连 Go 会 400 `MissingSessionID`。
 
 ```text
-客户端 baseURL: http://127.0.0.1:7863/opencode/v1
-  → POST /opencode/v1/chat/completions → https://opencode.ai/inference/go/v1/chat/completions
-  → GET  /opencode/v1/models           → https://opencode.ai/inference/go/v1/models
+客户端 baseURL: http://127.0.0.1:7863/v1
+  → POST /v1/chat/completions  { "model": "opencode:hy4-flash-free", ... }
+      → https://opencode.ai/inference/go/v1/chat/completions（model 已剥成 hy4-flash-free）
+  → GET  /v1/models            全量模型发现，opencode 条目 id 自带 opencode: 前缀
 ```
 
 - 会话头取值：客户端自带 `x-opencode-session` 优先（清洗后）；否则从 body 的 `conversation_id` / `prompt_cache_key` / 内容派生键生成，保证同一会话多轮复用同一 session；都没有时生成随机值兜底。恒非空。
-- 鉴权：这条路径**不套网关 api_key 鉴权**，调用方的 `Authorization` 原样透传上游（填 `OPEN_CODE_TOKEN_PLAN_API_KEY`）。头为空或填了网关自己的 key 时，服务端用环境变量 `OPEN_CODE_TOKEN_PLAN_API_KEY` 顶替，避免把网关 key 泄露给第三方。
-- 与号池完全隔离：不参与选号、用量统计、冷却与熔断，`/v1/models` 也不会混入 opencode-go 模型。
-- 配置：`opencode.enabled`（缺省 true）、`opencode.base_url`（缺省官方端点）、`opencode.timeout`（缺省 300s，只限时等响应头，不掐 SSE 长流）；对应环境变量 `WB2A_OPENCODE_ENABLED` / `WB2A_OPENCODE_BASE_URL` / `WB2A_OPENCODE_TIMEOUT`。`opencode.enabled=false` 时该路径返回 503。
+- 鉴权：与其他模型一致，走网关 `api_key`（`withAuth`），不再有「独立路径不鉴权」的旁路。上游 Key 优先级：配置 `opencode.api_key` > 调用方 `Authorization` > 环境变量 `OPEN_CODE_TOKEN_PLAN_API_KEY` 兜底；头为空或填的是网关 key 时由后两者顶替，避免把网关 key 泄露给第三方。
+- 与号池完全隔离：不参与选号、冷却与熔断；用量单独记在 `opencode` 域/账号，进用量页但不影响号池健康度。
+- 配置：`opencode.enabled`（缺省 true）、`opencode.base_url`（缺省官方端点）、`opencode.timeout`（缺省 300s，只限时等响应头，不掐 SSE 长流）、`opencode.api_key`；对应环境变量 `WB2A_OPENCODE_ENABLED` / `WB2A_OPENCODE_BASE_URL` / `WB2A_OPENCODE_TIMEOUT`。`opencode.enabled=false` 时带 `opencode:` 前缀的请求返回 503 `opencode_disabled`。
 - 不想跑脚本也可以手写最小配置（模型名自行从 `/v1/models` 抄）：
 
 ```jsonc
@@ -785,7 +786,7 @@ http://127.0.0.1:7863/panel/
 
 | 端点 | 鉴权 | 说明 |
 |---|---|---|
-| `POST /v1/chat/completions` | Bearer（`api_key` 非空时） | OpenAI 兼容补全；流式/非流式；请求体上限 8 MiB |
+| `POST /v1/chat/completions` | Bearer（`api_key` 非空时） | OpenAI 兼容补全；流式/非流式；请求体无网关侧上限（超限交由上游判定；`model` 带 `opencode:` 前缀时走 opencode 通道，另有 64 MiB 限制） |
 | `POST /v1/responses` | Bearer（`api_key` 非空时） | **OpenAI Responses API**（Codex CLI / 官方 SDK `responses.create` 走这个端点，不是 chat/completions）。协议适配层：请求体翻译成 chat 形态后交回同一条选号/粘性/熔断/错误分类管线，响应再翻译回 Responses 形态（`output[]` 物品数组 / 具名 SSE 事件）。支持 `input`（字符串或 item 数组）、`instructions`、`tools`、`reasoning.effort`、`max_output_tokens`、`conversation`、`previous_response_id`（进程内短期续接，多轮）。流式产出 `response.created` / `response.output_text.delta` / `response.function_call_arguments.delta` / `response.completed` 等具名事件 |
 | `GET /v1/models` | 无（发现端点，匿名可读） | 模型列表（纯动态拉取，缓存 10min；失败返回空列表 + 5min 负缓存）；每模型带 `context_length`/`max_output_tokens`（四级查找链：上游目录 → 内置知识表 → model.json 缓存 → models.dev）、`reasoning_supported_efforts`/`reasoning_default_effort` 思考档位及描述/标签/倍率等全字段（上游有返回时） |
 | `GET /status` | Bearer（`api_key` 非空时） | 账号状态汇总 + 每账号详情（积分/冷却/熔断/在途/粘性）+ `model_locks`（按「域 + 模型」聚合的限流视图：可选 / 总数、锁定账号数、`state`、最早解锁与全池解锁时间、限流原因；无锁定为空） |
@@ -960,11 +961,12 @@ python3 scripts/probe_max_tokens.py   --base http://127.0.0.1:7863/v1 --key sk-x
 
 ### 多图会话请求体超限怎么办？
 
-网关**不再设请求体上限**（`server.max_body_mb` 已移除，对齐上游）：任意大小的请求体都会完整读入并转发上游，超限类问题由上游自然返回错误——其响应信息量更大（能看到上游的真实策略），网关不再以 413 提前拦截。
+主链路通道（Trae / WorkBuddy / MiniMax）**不再设请求体上限**（`server.max_body_mb` 已移除，对齐上游）：任意大小的请求体都会完整读入并转发上游，超限类问题由上游自然返回错误，其响应信息量更大（能看到上游的真实策略），网关不再以 413 提前拦截。
 
 - 多图/长上下文会话（历史图片每轮以 base64 重发，编码再膨胀约 37%）不会再撞网关侧 413
 - 若上游真的返回 413/超限错误，网关按既有错误分类链路如实透传（不打码、不罚号——超限是请求侧问题）
 - 客户端中途断流导致的半截 body 在读入阶段即报 `400 invalid_request`，不会把截断 JSON 喂给上游（issue #41 语义保留在读错误路径）
+- 例外：带 `opencode:` 前缀的请求走 opencode 转发通道，入站另有 64 MiB 上限（`internal/server/opencode.go` 的 `openCodeMaxBody`，硬编码常量、不读配置，防异常大包打爆内存），超限直接回 `413 request_too_large`「请求体超过 64 MiB 上限」
 
 ### 账号被 Disable 后如何恢复？
 

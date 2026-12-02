@@ -47,8 +47,9 @@ func TestOpenCodeProxySSEFlushTiming(t *testing.T) {
 	gw := httptest.NewServer(newOpenCodeHandler(t, up.URL, true))
 	defer gw.Close()
 
-	resp, err := http.Post(gw.URL+"/opencode/v1/chat/completions", "application/json",
-		strings.NewReader(`{"model":"x","stream":true,"messages":[]}`))
+	// 统一入口：/v1/chat/completions + opencode: 前缀。
+	resp, err := http.Post(gw.URL+"/v1/chat/completions", "application/json",
+		strings.NewReader(`{"model":"opencode:x","stream":true,"messages":[]}`))
 	if err != nil {
 		t.Fatalf("请求网关失败: %v", err)
 	}

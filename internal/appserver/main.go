@@ -394,7 +394,7 @@ func Run() {
 		// 登录态来自客户端 ~/.minimax/auth（每 30s 重读，客户端续期后自动跟进）。
 		Minimax: mmClient,
 		MMAPI:   mmAPI,
-		// opencode-go 透明转发通道（独立路径 /opencode/v1/*，不接号池）。
+		// opencode-go 通道（统一 /v1 入口 + opencode: 前缀分流，不接号池）。
 		OpenCode: cfg.OpenCode,
 		// 模型级开关台账：/v1/models 在缓存之后按 id 剔除关闭项。
 		ModelSwitches: switchStore,

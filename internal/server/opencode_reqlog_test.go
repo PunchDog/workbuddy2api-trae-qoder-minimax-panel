@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/linguo2625469/workbuddy2api-panel/internal/reqlog"
@@ -33,8 +32,7 @@ func TestOpenCodeRequestLogSync(t *testing.T) {
 	defer up.Close()
 	rl := reqlog.New(reqlog.Config{})
 	h := newOpenCodeLogHandler(up.URL, rl)
-	req := opencodeTestRequest("POST", "/opencode/v1/chat/completions",
-		strings.NewReader(`{"model":"hy4-flash","messages":[]}`))
+	req := opencodeChatRequest(`{"model":"hy4-flash","messages":[]}`)
 	req.Header.Set("Authorization", "Bearer sk-client")
 	req.Header.Set("User-Agent", "smoke-agent")
 	resp := httptest.NewRecorder()
@@ -53,7 +51,8 @@ func TestOpenCodeRequestLogSync(t *testing.T) {
 		t.Fatalf("最近记录数不对: %d", len(snap.Recent))
 	}
 	e := snap.Recent[0]
-	if e.Path != "/opencode/v1/chat/completions" || e.Model != "hy4-flash" || e.Account != "opencode" {
+	// 入口路径已统一为 /v1/chat/completions；账号标签仍是 opencode，模型是裸 ID。
+	if e.Path != "/v1/chat/completions" || e.Model != "hy4-flash" || e.Account != "opencode" {
 		t.Fatalf("事件标识不对: %+v", e)
 	}
 	if !e.OK || e.Outcome != reqlog.OutcomeSuccess || e.Status != http.StatusOK {
@@ -118,8 +117,8 @@ func TestOpenCodeRequestLogFailure(t *testing.T) {
 	}
 }
 
-// TestOpenCodeRequestLogModelsNotTraced /models 等非 chat 路径不进 reqlog。
-func TestOpenCodeRequestLogModelsNotTraced(t *testing.T) {
+// TestOpenCodeRequestLogLegacyPrefixNotTraced 旧前缀只回 410，不进 reqlog。
+func TestOpenCodeRequestLogLegacyPrefixNotTraced(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"object":"list","data":[]}`)
 	}))
@@ -129,10 +128,10 @@ func TestOpenCodeRequestLogModelsNotTraced(t *testing.T) {
 	req := opencodeTestRequest("GET", "/opencode/v1/models", nil)
 	resp := httptest.NewRecorder()
 	h.ServeHTTP(resp, req)
-	if resp.Code != http.StatusOK {
-		t.Fatalf("code=%d", resp.Code)
+	if resp.Code != http.StatusGone {
+		t.Fatalf("code=%d want 410", resp.Code)
 	}
 	if snap := rl.Snapshot(); snap.Completed != 0 || len(snap.Recent) != 0 {
-		t.Fatalf("/models 不应进 reqlog: %+v", snap)
+		t.Fatalf("旧前缀不应进 reqlog: %+v", snap)
 	}
 }

@@ -91,7 +91,7 @@ type Config struct {
 	// MMAPI MiniMax 开放平台通道（OpenAI 兼容 + API Key，按组前缀如 mm: / mms:）。
 	// nil = 未配置密钥。
 	MMAPI *mmapi.Registry
-	// OpenCode opencode-go 透明转发通道（独立路径 /opencode/v1/*）。
+	// OpenCode opencode-go 通道（统一 /v1 入口 + model 的 `opencode:` 前缀分流）。
 	// 与号池完全无关：不参与选号/冷却；上游 Key 优先级 配置 opencode.api_key >
 	// 调用方 Authorization > env 兜底；chat/completions 计入网关用量（realm=opencode）。
 	OpenCode OpenCodeConfig
@@ -211,10 +211,9 @@ func NewHandler(cfg Config) *Handler {
 	h.mux.HandleFunc("GET /v1/models", h.models)
 	h.mux.HandleFunc("GET /status", h.withAuth(h.status))
 	h.mux.HandleFunc("GET /healthz", h.healthz)
-	// opencode-go 透明转发通道：独立前缀，与 /v1/* 号池路由互不影响。
-	// 不套 withAuth——上游 Key 由转发层按「配置 > 调用方 > env 兜底」决定
-	// （见 opencode.go）；chat/completions 在转发层内计入网关用量。
-	h.mux.HandleFunc(openCodePathPrefix+"/", h.opencodeProxy)
+	// 旧前缀只留 410 迁移应答，不参与转发（opencode 走 /v1 的 `opencode:` 前缀分流，
+	// 见 chatCompletions → routeOpenCodeModel）。
+	h.mux.HandleFunc(openCodeRemovedPathPrefix+"/", h.opencodeGoneHandler)
 	if cfg.Panel != nil {
 		h.mux.Handle("/panel/", cfg.Panel) // /panel → /panel/ 由 ServeMux 自动重定向
 	}
@@ -222,11 +221,11 @@ func NewHandler(cfg Config) *Handler {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// chat 类入口统一挂请求追踪（含 opencode 独立转发通道），出口写 reqlog，
-	// 面板「运行日志」的请求记录/指标据此渲染；/models 等非 chat 路径不追踪。
+	// chat 类入口统一挂请求追踪（opencode: 前缀走的就是 /v1/chat/completions 或
+	// /v1/responses，天然在这条路径内），出口写 reqlog，面板「运行日志」的请求
+	// 记录/指标据此渲染；/models 等非 chat 路径不追踪。
 	if h.cfg.RequestLog != nil && r.Method == http.MethodPost &&
-		(r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses" ||
-			r.URL.Path == openCodePathPrefix+"/chat/completions") {
+		(r.URL.Path == "/v1/chat/completions" || r.URL.Path == "/v1/responses") {
 		trace := &requestTrace{id: reqlog.NewRequestID(), start: time.Now(), path: r.URL.Path}
 		if h.loadLive().RecordClientInfo {
 			trace.captureClientInfo(r)
@@ -649,11 +648,17 @@ func (h *Handler) chatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	// opencode: 前缀路由必须在 newChatStat 之前：否则 WorkBuddy 空统计与
 	// opencode 真实统计各落一行流水，reqlog 事件也会被两份 stat 抢占。
-	// 入口 withAuth 已校验网关 Key；改写路径后复用同一条转发/记账链路。
+	// 入口 withAuth 已校验网关 Key；改写 model 前缀后交 opencode 转发层，
+	// 子路径显式传 "/chat/completions"（不再改 URL.Path 让转发层反推）。
 	if routed, ok := h.routeOpenCodeModel(body); ok {
+		// 前缀识别与通道开关分开：关闸时给明确原因，而不是让主链路报「模型不存在」。
+		if !h.cfg.OpenCode.Enabled {
+			writeOpenAIError(w, http.StatusServiceUnavailable, "opencode_disabled",
+				"opencode-go 转发通道未启用（opencode.enabled=false）")
+			return
+		}
 		r.Body = io.NopCloser(bytes.NewReader(routed))
-		r.URL.Path = openCodePathPrefix + "/chat/completions"
-		h.opencodeProxy(w, r)
+		h.opencodeProxy(w, r, "/chat/completions")
 		return
 	}
 	// 入口派生计时起点：下面 peek/tools/model/会话键/轮级键/图片判定都要全量解析

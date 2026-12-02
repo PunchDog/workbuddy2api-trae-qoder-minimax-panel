@@ -1,5 +1,13 @@
 # 变更日志
 
+## 2026-12-02（未发布）
+
+### opencode-go 并入统一 `/v1` 入口
+
+- opencode-go 不再有独立入口：在 `/v1/chat/completions` 或 `/v1/responses` 里把 `model` 写成 `opencode:<模型ID>` 即可调用，响应与用量口径与其他模型一致。
+- 鉴权统一由 `/v1` 的 `withAuth` 承担，移除转发层原有的本机回环限制。
+- 前缀识别与通道开关解耦：`opencode.enabled=false` 时带前缀的请求回 503 `opencode_disabled`。
+
 ## 2026-11-04（v1.15.5 – v1.15.8-panel）
 
 ### Qoder 额度归属：改成只说有证据的话

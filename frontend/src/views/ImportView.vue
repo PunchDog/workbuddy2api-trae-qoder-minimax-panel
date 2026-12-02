@@ -12,7 +12,7 @@
       </div>
       <div class="iv-note">
         <p class="iv-line">· 目标 base_url：<code>{{ baseUrl || '—' }}</code></p>
-        <p class="iv-line">· 导入前会备份目标配置为 <code>*.bak</code>，失败自动回滚；清理指向本网关同一地址（协议+主机+端口，含 <code>/v1</code>、<code>/opencode/v1</code> 等路径）的旧条目与 <code>wb2a:</code> 前缀残留，其他网关/外部来源保留。</p>
+        <p class="iv-line">· 导入前会备份目标配置为 <code>*.bak</code>，失败自动回滚；清理指向本网关同一地址（协议+主机+端口，不论路径前缀）的旧条目与 <code>wb2a:</code> 前缀残留，其他网关/外部来源保留。</p>
         <p class="iv-line">· 导入后请关闭并重启目标客户端，避免运行态内存覆写配置。</p>
         <p class="iv-line iv-warn">· 工具若正在运行，配置可能被其内存态覆写；请关闭客户端后重导再启动。</p>
       </div>

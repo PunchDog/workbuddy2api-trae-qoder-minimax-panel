@@ -21,9 +21,9 @@ func newOpenCodeUsageHandler(base string, rec *usage.Recorder) *Handler {
 	return NewHandler(Config{Usage: rec, OpenCode: OpenCodeConfig{Enabled: true, BaseURL: base}})
 }
 
-// postOpenCodeChat 发一条 POST chat/completions 并返回响应记录器。
+// postOpenCodeChat 经统一入口（/v1/chat/completions + opencode: 前缀）发一条请求。
 func postOpenCodeChat(h *Handler, body string) *httptest.ResponseRecorder {
-	req := opencodeTestRequest("POST", "/opencode/v1/chat/completions", strings.NewReader(body))
+	req := opencodeChatRequest(body)
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -77,8 +77,7 @@ func TestOpenCodeUsageGzipSync(t *testing.T) {
 	h := newOpenCodeUsageHandler(up.URL, rec)
 	// 必须显式声明 Accept-Encoding：否则 Go 出站 Transport 自动加 gzip 并透明解压，
 	// 压缩路径根本不会到达 handler（真实客户端都会显式声明）。
-	req := opencodeTestRequest("POST", "/opencode/v1/chat/completions",
-		strings.NewReader(`{"model":"hy4-flash","messages":[]}`))
+	req := opencodeChatRequest(`{"model":"hy4-flash","messages":[]}`)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept-Encoding", "gzip")
 	resp := httptest.NewRecorder()
@@ -158,8 +157,17 @@ func TestOpenCodeUsageRespectsExplicitIncludeUsage(t *testing.T) {
 	if resp.Code != http.StatusOK {
 		t.Fatalf("code=%d", resp.Code)
 	}
-	if string(gotBody) != body {
-		t.Fatalf("显式 include_usage 被改动: %s", gotBody)
+	// 前缀剥除会重新序列化，不能逐字节比较；按 JSON 值断言 include_usage 未被改成 true。
+	var sent map[string]any
+	if err := json.Unmarshal(gotBody, &sent); err != nil {
+		t.Fatalf("转发体非法 JSON: %v body=%s", err, gotBody)
+	}
+	opts, _ := sent["stream_options"].(map[string]any)
+	if opts == nil || opts["include_usage"] != false {
+		t.Fatalf("显式 include_usage:false 被改动: %s", gotBody)
+	}
+	if sent["model"] != "x" {
+		t.Errorf("上游 model=%v want x（前缀应被剥掉）", sent["model"])
 	}
 	snap := rec.SnapshotWindow(usage.Window{}, nil, nil)
 	if snap.Totals.Requests != 1 || snap.Totals.TotalTokens != 0 {
@@ -167,27 +175,8 @@ func TestOpenCodeUsageRespectsExplicitIncludeUsage(t *testing.T) {
 	}
 }
 
-// TestOpenCodeUsageInvalidBodyPassthrough 非法 JSON 请求体不注入、原样转发，
-// 仍计一次请求（model 缺省 "-"）。
-func TestOpenCodeUsageInvalidBodyPassthrough(t *testing.T) {
-	var gotBody []byte
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotBody, _ = io.ReadAll(r.Body)
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{}`)
-	}))
-	defer up.Close()
-	rec := usage.New("")
-	h := newOpenCodeUsageHandler(up.URL, rec)
-	resp := postOpenCodeChat(h, `not-json`)
-	if resp.Code != http.StatusOK || string(gotBody) != "not-json" {
-		t.Fatalf("非法 body 应原样转发: code=%d upstream=%s", resp.Code, gotBody)
-	}
-	snap := rec.SnapshotWindow(usage.Window{}, nil, nil)
-	if snap.Totals.Requests != 1 || snap.Totals.TotalTokens != 0 {
-		t.Fatalf("用量桶不对: %+v", snap.Totals)
-	}
-}
+// 非法 JSON 不再单测：对外前缀下线后，畸形 body 无法被 opencode: 前缀路由识别，
+// 会落到主链路按既有 invalid_request 口径处理（该路径由 handler 测试覆盖）。
 
 // TestOpenCodeUsageFailureCounts 上游 500 与连接失败都要计请求数与失败数。
 func TestOpenCodeUsageFailureCounts(t *testing.T) {
@@ -221,9 +210,11 @@ func TestOpenCodeUsageFailureCounts(t *testing.T) {
 	}
 }
 
-// TestOpenCodeUsageModelsNotRecorded /models 等非 chat 路径不入桶。
-func TestOpenCodeUsageModelsNotRecorded(t *testing.T) {
+// TestOpenCodeLegacyPrefixNotRecorded 旧前缀只回 410：既不转发上游，也不进用量桶。
+func TestOpenCodeLegacyPrefixNotRecorded(t *testing.T) {
+	var calls int
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
 		fmt.Fprint(w, `{"object":"list","data":[]}`)
 	}))
 	defer up.Close()
@@ -232,11 +223,14 @@ func TestOpenCodeUsageModelsNotRecorded(t *testing.T) {
 	req := opencodeTestRequest("GET", "/opencode/v1/models", nil)
 	resp := httptest.NewRecorder()
 	h.ServeHTTP(resp, req)
-	if resp.Code != http.StatusOK {
-		t.Fatalf("code=%d", resp.Code)
+	if resp.Code != http.StatusGone {
+		t.Fatalf("code=%d want 410", resp.Code)
+	}
+	if calls != 0 {
+		t.Errorf("旧前缀仍触达上游 %d 次", calls)
 	}
 	snap := rec.SnapshotWindow(usage.Window{}, nil, nil)
 	if snap.Totals.Requests != 0 {
-		t.Fatalf("/models 不应入桶: %+v", snap.Totals)
+		t.Fatalf("旧前缀不应入桶: %+v", snap.Totals)
 	}
 }

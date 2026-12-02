@@ -1,7 +1,7 @@
 // opencode_models.go 把 OpenCode 转发通道的模型目录并入面板「模型与档位」。
 //
 // 不新增端点：沿用 GET /panel/api/models 的响应，只在其它通道之后追加 opencode: 前缀条目。
-// 目录来源与 /opencode/v1/models 同一上游；配置页 opencode.base_url/api_key 是唯一配置源。
+// 目录来源与 opencode 通道同一上游（opencode.base_url/api_key 是唯一配置源）。
 // 上游查询与解析复用 internal/upstream.FetchOpencodeCatalog（与 server /v1/models 单一事实源），
 // 本文件只负责把裸模型包装成面板条目 map，避免两处解析漂移（RK-01）。
 package panel
