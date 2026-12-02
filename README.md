@@ -93,7 +93,7 @@
 
 > **本项目是 [Sliverkiss/workbuddy2api](https://github.com/Sliverkiss/workbuddy2api) 的增强分支**（fork）。
 > 上游仓库现已删除；本项目**已同步至上游删库前的最后一次更新**（`ea8b1e5`），此后由本分支独立维护演进。
-> 在上游基础上重构了可视化运维层；差异概览见 [与上游的差异](#-与上游的差异)，上游设计的精巧之处（账号池调度、错误分类、提示词体系）原样保留，详见下文。
+> 在上游基础上重构了可视化运维层；上游设计的精巧之处（账号池调度、错误分类、提示词体系）原样保留，详见下文。
 
 > ⚠️ **本项目仅限自用账号（签到 / 保活 / 个人工具接入），不支持同时也是禁止批量小号分发额度、二次打包或收费售卖。** 详见 [使用声明（必读）](#使用声明必读)。
 
@@ -192,77 +192,9 @@ WorkBuddy2API 是一个自托管的 **OpenAI 兼容反向代理网关**，将腾
 - **开学季券码查询**：任务中心提供开学季券码查询入口（`GET /panel/api/school/vouchers`）。⚠️ 开学季的**自动化**部分（分享 / 抽奖 / 5 任务状态矩阵）**尚未实现**——`share-complete`、`wheel/draw` 等端点在当前代码中不存在，活动（期至 2026-09-24）也已结束
 - **日志分频道**：运行日志按「任务 / 对话 / 系统」三个频道筛选——对话流量再大，任务结果也不会被冲掉；日志条目带频道徽标与时间
 
-<details>
-<summary><b>🎒 开学季活动（逆向成果存档）</b>——活动期至 2026-09-24，已结束；下列判据是逆向结论，<b>对应的自动化未实现</b>，点击展开</summary>
-
-官方「AI 好 Buddy，开学有好礼」小程序活动的 5 个任务，逆向得到的判据如下（**当前代码只实现了券码查询，自动化未落地**）：
-
-| 任务 | 奖励（每日） | 判据（已逆向） |
-|---|---|---|
-| 分享活动 | +100c +1抽奖 | `share-complete` 直调即点亮 |
-| 桌面端体验（单次） | +100c +1抽奖 | viewed 激活 + 真实 chat + 桌面六事件链 |
-| 和 AI 对话 3 次 | +50c +1抽奖 | viewed 后 3 条 `chat_request_send` 埋点（无需真实会话） |
-| 召唤开学季专家 | +50c +1抽奖 | viewed 后 mp 事件链（召唤×3 + 对话） |
-| 学生认证 | +100c | 需微信学生真实认证，不做 |
-
-抽奖次数自动全部抽完。期间逆向成果（cf-connect 加密通道、mp 云对话全链路）记录在 `data/desktop-task-protocol.md` §8。
-
-同一活动在成长任务中心还有两条**小程序口径**任务（`X-Client-Platform: miniprogram` 专属下发，默认列表不可见，各 +100c+5e）：
-
-| 任务 | 判据（已逆向） |
-|---|---|
-| `school_season` 校园日 | mini `chat_request_send` + `activityId=school_open_day_2026`（无 activityId 不点亮；accept/claim 均要求 mp 头） |
-| `Sequential_Tasks_1` 小程序首对话 | mini `chat_request_send`（无 activityId，服务端按 source=mini_program 指纹关联） |
-
-任务中心扫描自动合并 mp 口径待办；accept 带**登记回读验证**（上游存在 200+OK 但未落账的形态，未生效自动重试一次）。
-
-</details>
-
 ### 连登兑换与抽奖（自动）
 
 成长中心连登档位（连续登录 7/14/28 天）兑换后发放积分 / 能量 / 补签卡 / **抽奖次数**，抽奖次数只能从兑换获得。网关把它挂在每日签到排程末尾自动跑闭环（见[定时任务](#定时任务)）：档位解锁当天自动兑换、有抽奖次数自动抽完，全程无需人工盯。
-
-## 🆚 与上游的差异
-
-本分支相对 [上游 master](https://github.com/Sliverkiss/workbuddy2api) 的增量（均已在真实多账号环境验证）：
-
-### 新增
-
-| 能力 | 说明 |
-|---|---|
-| **Web 管理面板** | `internal/panel`，前端 go:embed 单文件进二进制，零外部依赖。账号池可视化（健康色条 / 积分量条 / 冷却倒计时）、积分到期分布、单号运维、批量任务、日志查看、明暗主题 |
-| **请求指标与脱敏日志** | 面板展示完成成功率 / HTTP 成功率 / 平均耗时 / 最近请求，响应带 `X-Request-Id`；JSONL 只归档请求元数据，不写提示词、响应正文或凭证 |
-| **浏览器内 OAuth 添加账号** | 面板「添加账号」按钮完成设备授权 → 凭证落盘 → **热加载进池（免重启）**，替代命令行 `login.sh` 流程 |
-| **MiniMax 浏览器登录** | OAuth 2.0 设备码（RFC 8628）+ **强制 S256 PKCE**：面板出验证码与授权链接，浏览器登录完自动换 token 入号池并签到；国际版端点与网关基址整体切到 `account.minimax.io` / `agent.minimax.io`（号池按账号记 `region`，续期与签到各走各的域） |
-| **豆包（Doubao）签到池** | 客户端 Cookie 提取 / 手动粘贴两通道，凭据走 CDP 无头浏览器通道打豆包签到接口；实测可真实扫到（返回当天已签与上游签到规则原文） |
-| **在线配置编辑（热生效）** | 面板直接改 `config.json`：API 密钥 / `soft_rate` / 脱敏开关 / 池参数 / 任务排程**立即生效**；装配期字段（listen 等）保存后提示需重启。写入采用深合并 + 原子替换，保留未知键 |
-| **积分任务体系** | 任务列表 / 接受 / 领取接口 + 面板弹窗；「一键完成」覆盖 **17 个任务**（对话 / 领养 / 桌面行为链 / 模板 / 灵感案例 / 画布 / 专家召唤 / 技能尝鲜 / 主题 / 资料库 / 夜猫子等），推进进度、等待异步计分落定后**自动领奖**，纯 API 零客户端依赖 |
-| **首启自动生成配置** | 目录下无 `config.json` 时自动生成推荐配置（含 `crypto/rand` 随机 `api_key`），双击即开 |
-| **粘性会话内容回退** | 客户端不发 `conversation_id` 时，用 `system + 首条 user` 哈希派生会话键（`d-` 前缀），通用 OpenAI 客户端也能享受粘性 |
-| **余额后台刷新** | `schedule.balance_refresh_minutes`（默认 5）周期查余额并更新池，冷却账号余额恢复自动解冻 |
-| **模型能力透出** | `/v1/models` 附带 `supported_efforts` / `default_effort` / 积分倍率 / 输入输出上限等上游真实字段 |
-| **安全加固** | 常量时间密钥比较（`internal/httpauth`）、CSP 与安全响应头、UID 白名单防路径穿越、前端属性转义修复 |
-| **领养前置修复** | 上游 `travelAdopt` 缺 report 前置导致领养恒失败于 `first_buddy task not completed yet`；本分支修正后实测 +300 到账（3/3 账号） |
-| **原生工具调用标记还原** | 上游（DeepSeek 系）的工具调用原生语法是带全角竖线的标记文本，**仅在请求声明了 `tools` 时**才被上游解析成结构化 `tool_calls`。实测 `tools` 声明在中转环节（Responses → chat/completions 等）丢失是常态，此时模型仍想调工具，标记就以纯文本落进 `content`——Codex 这类只执行结构化 `function_call` 的客户端会把它当普通正文写进会话历史，回合直接结束、工具一次都没跑。网关在出站响应里识别并还原成 `tool_calls`（流式与非流式都覆盖） |
-
-### 同步上游
-
-**第一轮（fork 基线 `53ee3a1` → `9a87758`，34 个提交）**：四类任务独立排程、pool 文件拆分、12153 连续计数才禁用、429 `code=6004` 模型级限流收窄、11101 不罚号、请求体 413、DeepSeek 思维链、reasoning_content 回填、Codex 指纹脱敏、系统提示词体系、出站 UA 可配等。
-
-**第二轮（`9a87758` → `ea8b1e5`，2026-09-14，只吸收底层）**：
-
-| 上游改动 | 吸收内容 |
-|---|---|
-| 净化增强 | `tool_calls.arguments` 盲区修复（content=null 的工具调用轮此前完全漏净化）、裸 `11128` 反探测改写、桌面版身份句（逗号形态）漏网修复、反馈句整句改写 |
-| 出站头族 | UA 对齐官方三段式 `WorkBuddy/<ver> WorkBuddy/<ver> CLI/<ver>`（默认 5.5.4/2.137.1，可配）；`X-IDE-*` 用量归属四头 + `X-Agent-Purpose`（`client_name` 配 `WorkBuddy` 即对齐官方桌面端）；`X-Device-Token` 设备风控头（auth 每号 / config / 文件三源）；`X-IDE-Version` 补齐 |
-| 并发修复 | 客户端 IP 改按请求参数传递（消除共享字段竞态）；billing 单段 UA 形态 |
-| 签到幂等 | `IsAlreadyCheckin` 识别"今天已签到"（code=10001/14001），调度日志不再把重复签到当失败 |
-| 粘性按模型判活 | 会话绑定的账号被 6004 模型级限额后，换模型请求自动解绑重分配（治"限额后换不动号"）；`/healthz` 探活计入模型豁免形态（治"全号被单模型限流探活误报 503"） |
-| report 增强 | `ReportChatActivity` 支持独立 `requestID`（同会话多轮上报各条可区分） |
-
-未吸收（明确不做）：脚本体系（task_runner/school 脚本—我们已有更完整的纯 API 实现）、governance/CI workflow、成本账本选号（依赖 usage.credit 观测，收益待验证）。
-
-> 上游仓库此后已删除，上述第二轮（`ea8b1e5`）即其**删库前的最后一次更新**，本分支已完整吸收。此后本仓库与上游不再有同步关系，演进以本仓库为准。
 
 ## 架构总览
 
@@ -271,7 +203,7 @@ flowchart LR
     Client["客户端 / SDK\nOpenAI 兼容请求"] --> H
 
     subgraph GWI["WorkBuddy2API 网关 :7863"]
-        H["HTTP Handler\n鉴权 · 请求体上限 · 提示词改写 · 轮转"] --> P
+        H["HTTP Handler\n鉴权 · 提示词改写 · 轮转"] --> P
         H --> S
         P["账号池\n快过期加权 · 成本分层 · 熔断 · 冷却 · 租约"] --> U
         S["会话粘性路由"] -.绑定镜像.-> REDIS
@@ -299,29 +231,23 @@ flowchart LR
 
 #### Windows
 
-```powershell
-# 1) 下载 Release 或本地构建桌面 exe
-wails3 task build:desktop
-# 或（需先执行 npm --prefix frontend run build）
-go build -trimpath -tags production,desktop -ldflags "-s -w -H=windowsgui" -o dist\WorkBuddy2API.exe ./cmd/app
+下载 Release 里的 `WorkBuddy2API.exe` 双击即可（启动网关并打开 Wails 面板）。自行构建：
 
-# 2) 双击 dist\WorkBuddy2API.exe：启动网关并打开 Wails 面板
+```powershell
+wails3 task build:desktop   # 等价手工步骤与无头网关构建见 打包分发说明.md §二
 ```
 
 Windows EXE 的前端资源已 embed 进二进制；目标机器需要 WebView2 Runtime（Windows 10/11 通常已内置）。
 
 #### Linux
 
-Debian / Deepin / Ubuntu 系列安装构建依赖：
-
 ```bash
 sudo apt install gcc pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
 npm --prefix frontend ci
-wails3 build
-./dist/WorkBuddy2API
+wails3 build && ./dist/WorkBuddy2API
 ```
 
-其他发行版可运行 `wails3 doctor` 查看对应依赖。Linux 产物前端资源同样已 embed，但会动态链接系统 GTK4 / WebKitGTK 6.0，目标机器必须安装对应运行时。
+完整打包口径（无头网关、zip 分发内容、`-tags` 差异）以 [打包分发说明.md](打包分发说明.md) §二 为准，本节只给最短可跑路径。Linux 产物动态链接系统 GTK4 / WebKitGTK 6.0，目标机器必须安装对应运行时。
 
 桌面程序、`auths/`、`data/` 与 `config.json` 按程序所在目录解析，因此请把 `WorkBuddy2API` 放在可写目录（例如 `~/WorkBuddy2API/`），不要直接放进只读的系统目录。`--stop` 可停止网关；关窗默认隐藏到托盘。
 
@@ -570,7 +496,7 @@ opencode
 
 加载顺序：JSON 文件 → `WB2A_*` 环境变量（变量非空才覆盖）：
 
-`WB2A_LISTEN` · `WB2A_API_KEY` · `WB2A_AUTH_DIR` · `WB2A_STATE_FILE` · `WB2A_MAX_BODY_MB` · `WB2A_SOFT_RATE`(duration) · `WB2A_SOFT_RATE_MAX`(duration) · `WB2A_TIMEOUT_SECONDS` · `WB2A_HEADER_TIMEOUT_SECONDS` · `WB2A_IDLE_TIMEOUT_SECONDS` · `WB2A_USER_AGENT` · `WB2A_SANITIZE_FINGERPRINTS`(bool) · `WB2A_PROMPT_MODE` · `WB2A_PROMPT_FILE`
+`WB2A_LISTEN` · `WB2A_API_KEY` · `WB2A_AUTH_DIR` · `WB2A_STATE_FILE` · `WB2A_SOFT_RATE`(duration) · `WB2A_SOFT_RATE_MAX`(duration) · `WB2A_TIMEOUT_SECONDS` · `WB2A_HEADER_TIMEOUT_SECONDS` · `WB2A_IDLE_TIMEOUT_SECONDS` · `WB2A_USER_AGENT` · `WB2A_SANITIZE_FINGERPRINTS`(bool) · `WB2A_PROMPT_MODE` · `WB2A_PROMPT_FILE`
 
 ## 核心行为语义
 
@@ -773,10 +699,6 @@ WARN: [server] stream ...: saw M native tool call block(s) but repaired none (to
 - 每自然日 1 次派出：按 CST（Asia/Shanghai）自然日重置，与服务 `TZ` 无关
 - 失败隔离：单账号失败只跳过该账号当趟；401 不强刷（token 刷新交保活时点）
 
-## API 端点
-
-**余额后台刷新**（`schedule.balance_refresh_enabled`，缺省开启）：每 `balance_refresh_minutes`（缺省 5）分钟并发查询全部账号余额并更新池内积分——两次签到时点之间 credits 保持新鲜，余额恢复的冷却账号也会自动解冻（语义同签到，但不做签到不刷 token）。面板「立即刷新」按钮也是全量刷余额；5 秒自动轮询只读内存，不打上游。
-
 ## 🖥️ Web 管理面板
 
 内嵌式管理面板（`internal/panel`，前端 go:embed 单文件打进二进制，无外部构建依赖），服务启动后访问：
@@ -853,7 +775,7 @@ http://127.0.0.1:7863/panel/
 
 账号运维操作均落到池既有入口（`Revive`/`Disable`/`Remove` 等），与 `/status` 观测口径一致。
 
-**安全响应头**：面板页面与全部 `/panel/api/*` 响应统一带 `Content-Security-Policy`（`default-src 'none'`，脚本仅同源，`frame-ancestors 'none'` 禁嵌套）、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer` 等；前端脚本独立为同源 `app.js`，不含内联脚本与内联事件处理器。
+**安全响应头**：面板页面与全部 `/panel/api/*` 响应统一带 `Content-Security-Policy`（`default-src 'none'`，脚本仅同源，`frame-ancestors 'none'` 禁嵌套）、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer` 等（取值见 `internal/panel/index.go` 的 `csp` 常量）；前端脚本为 Vite 产出的同源 `assets/*.js`，产物不含内联脚本与内联事件处理器（构建侧约束见 `frontend/agents.md` §3）。
 
 **鉴权实现**：`internal/httpauth` 统一 server 与 panel 的 Bearer 校验，使用 SHA-256 摘要 + `subtle.ConstantTimeCompare` 常量时间比较（避免逐字节比较泄露密钥信息）；上游返回的 `uid` 经白名单校验（`[A-Za-z0-9_-]`，长度 ≤64）后才用于拼凭证文件名，防止路径穿越。
 
@@ -1030,66 +952,11 @@ python3 scripts/probe_max_tokens.py   --base http://127.0.0.1:7863/v1 --key sk-x
 - **切模型立即可用**：冷却由 6004 触发时会记录触发模型；同一账号改用**其他模型**请求时视为可用。同模型或未记录模型的冷却回到现状
 - **退回指数退避**：6004 无「将在 … 重置」文案，或非 6004 的普通软限流 → 仍是 `soft_rate`（600s 起，连续触发指数退避，封顶 `soft_rate_max`）
 
-### Qoder 号池里两个号，为什么只有一个能领到那 100 积分？（2026-11-04 已更正）
+### Qoder 号池里两个号，为什么只有一个能领到那 100 积分？
 
-> ⚠️ **这条 FAQ 的旧结论是错的，已更正。** 旧版写「每日 100 Credits 按『人』给，同一个人的
-> 多个账号一天只有一份」，并据此把后领的号判成「额度已被同一个人的另一账号领走」、
-> 把那 100 积分归零。**2026-11-04 真打上游的实测推翻了它**：额度是**按账号**发的，
-> 两个号各领各的一份。
+结论见文首的「⚠️ Qoder 每日 100 Credits：服务端按**账号**发额度」说明块：服务端按账号发额度，两号各领各的；只有服务端明确回 `SAME_PERSON_ALREADY_CLAIMED` 才是同人只发一份。
 
-**更正后的实测证据**（2026-11-04，`GET /sash/api/v1/me/campaigns/{cid}/reward` 原始响应）：
-
-| 账号 | 自己的 grantId | 领取时刻 | 附加包余额 |
-|---|---|---|---|
-| `2108643821@qq.com` | `01a1a477-96d3-…` | 2026-11-04 10:51:03 | total 1700 / used 0 / remaining 1700 |
-| `xu20060420fan@gmail.com` | `01a1a463-e178-…` | 2026-11-04 10:29:31 | total 900 / used 558 / remaining 342 |
-
-- 两个号看到的是**同一条** campaign（`01a199dd-c0ea-…`）—— 这是**活动**相同，
-  **不是额度**相同；各自的 `grantId`、`claimedAt`、余额全都不同。
-- 两号的设备模式还不同（一个 `real`、一个 `derived`），照样各领各的 100。
-
-**服务端什么时候才只发一份**：把两个号判定为**同一个人**时，后领的那个会被拒：
-
-```json
-{"status":"BLOCKED","failureCode":"SAME_PERSON_ALREADY_CLAIMED",
- "benefit":{"kind":"CREDITS","amount":100}}
-```
-
-> **"同一条活动" ≠ "同一份额度"。** 旧实现把这两件事混为一谈，才把第二个号已经到账的
-> 100 当成虚记抹掉（**错杀**）。现在判据只有一条：**服务端明确回拒**，才算「额度归属别人」。
-
-**仍然成立的两条实测边界**（2026-11-02，设备与 scope 都不参与"是否同一人"的判定）：
-
-| 尝试 | 结果 |
-|---|---|
-| 伪造整套 `Cosy-MachineToken` / `Cosy-MachineCode` / `Cosy-MachineId` / 完全不带 `Cosy-*` / 改 hostname / 换桌面 UA 与版本号 | 判定**一字不变** → 请求头里的设备指纹**不参与**判定 |
-| 改本机 `auth.machine-id` 并让客户端重新注册 | 服务端下发的 `deviceId` / `agentAccountScope` **不变**（粘在账号侧） |
-| 两个账号的 `agentAccountScope` | **不同**（`7c3816b4…` vs `9ecb3ca9…`），却是各领各的 → scope 不是分组键 |
-
-**面板的做法（一键、不切号、全部都领）**：
-
-- 号池「**全部签到**」→ **把池里每个号都用它自己的 token 打一遍**（不需要切号、不需要客户端在线，也**不需要任何登录动作**），并逐号记录结果。
-- 每个号都做一次**只读**归属核验：`GET /sash/api/v1/me/campaigns/{cid}/reward`，拿服务端给的 `grantId` 比对。**三种结果严格区分**：
-
-  | 服务端答复 | 面板显示 | 含义 |
-  |---|---|---|
-  | `status=CLAIMED` + `grantId` 是**本号自己的** | ✓ 今日已签到（按钮**灰色禁用**） | 这个号真的把 100 积分领到手了（`strategy=isolated`） |
-  | `status=BLOCKED` + `SAME_PERSON_ALREADY_CLAIMED` | ○ 额度已被同一个人的另一账号领走（按钮**蓝色可点**） | **这个号今天没签上** —— 额度被同一个人的另一个号领走了，积分归零并点名 |
-  | 问不出结论 / 本号列表里没有今天的活动 | ○ 归属未核实 / 今日未下发 | **不猜**：证据不足就如实说没观察到 |
-
-  ⚠️ 被服务端拒绝的账号**不会**被写成"已签到"（那是假签到：它压根没领到），也不会被算进"今日已领"。
-  ⚠️ 归属核验用的是**只读**接口，不会拿别人的活动实例去领 —— 万一两个号不是同一个人，那一发就会动到别人的额度。
-  ⚠️ **POST（点签到）与 GET（查状态）两个端点用同一套判据**：否则同一个号会出现"一个说已签、一个说未核实"的自相矛盾（这是 2026-11-04 修掉的一个真 bug）。
-- 点号池里**某一行**的按钮 = 「今天让这个号先打」（其余号照常一起打）。服务端先打先得，所以顺序决定那 100 积分落到谁头上；想指定就先点那一行。
-- 「真签到以**上游活动列表**为准」：逐号向 `GET /sash/api/v1/me/campaigns` 核实，只有今天的 `CLAIM_BENEFIT` 是 `CLAIMED` 才算真领到；本地签到记录只作**兜底**（且必须是今日 10:05 之后写入的完整时间戳才可信 —— 旧版写的「纯日期」记录无法证明是今天写的，一律不采信）。
-
-**面板里怎么看**：签到池里每个 Qoder 号旁边有「同一人 N 号」标签（**服务端判定过**的关系）；
-被判定同人的号会直接显示**「额度已被同一个人的另一账号领走」**并点名是谁领的
-（如 `user-a@x.com`）—— 不会含糊地说"暂无活动"，也不会假报"已签到"。
-没拿到归属证据的号显示「归属未核实」—— **不默认扣上"服务端判定同人"的帽子**。
-
-**同一个人的几个号怎么分**：只有**服务端判成同一人**时才只发一份（先打先得）；
-面板按「最久没真正领到的号优先」自动轮转，所以这几个号会**隔天轮流**拿那一份 100 积分。
+面板上的读法：签到池每个 Qoder 号旁有「同一人 N 号」标签（只标**服务端判定过**的关系）；被判同人的号显示「额度已被同一个人的另一账号领走」并点名是谁领的；没拿到归属证据的号显示「归属未核实」，不默认扣「服务端判定同人」的帽子。同一个人的几个号先打先得，面板按「最久没真正领到的号优先」轮转，因此会隔天轮流拿那一份。
 
 ### 多图会话请求体超限怎么办？
 
@@ -1111,34 +978,6 @@ python3 scripts/probe_max_tokens.py   --base http://127.0.0.1:7863/v1 --key sk-x
 ### 如何让官网「使用端」列显示为 WorkBuddy？
 
 官网「使用端」列按出站请求 UA 服务端归因。配置 `upstream.user_agent: "WorkBuddy/2.x.x"`（或环境变量 `WB2A_USER_AGENT`）即可改写全部出站请求的 UA。**默认出站 UA 已经是 WorkBuddy 品牌**：`WorkBuddy/5.5.4 WorkBuddy/5.5.4 CLI/2.137.1`（版本号随 `upstream.client_version` / `upstream.cli_version` 变化）；`CLI/2.63.2 CodeBuddy/2.63.2` 只用于 OAuth 登录请求，不是聊天出站 UA。
-
-## 关键断言 ↔ 代码出处
-
-| 断言 | 出处 |
-|---|---|
-| `prompt.mode` 缺省 `passthrough` | `internal/appserver/config.go:313` |
-| 请求体无网关侧上限（max_body_mb 已移除） | `internal/server/handler.go` chatCompletions 读 body 段 |
-| 出站强制 `stream:true` | `internal/upstream/payload.go:38` |
-| DeepSeek 思维链注入（`thinking.type=enabled`） | `internal/upstream/thinking.go:181` |
-| 默认 `reasoning_effort` 档位 = `high` | `internal/upstream/thinking.go:29` |
-| `reasoning_content` 多轮回填（assistant 消息） | `internal/upstream/thinking.go:70` |
-| Degraded 中性提示词常量 | `internal/prompt/prompt.go:25` |
-| 降级触发与次日 00:00 CST 重置 | `internal/server/degrade.go:30`（Trigger）、`:46`（nextMidnightCST） |
-| 6004 模型级限流 code 与重置时间解析 | `internal/upstream/client.go:211` |
-| `11101` / Unmarshal 失败不罚号 | `internal/upstream/client.go:202`；处理分支 `internal/server/handler.go` ErrBadParams 分支 |
-| 出站 UA 覆盖（默认 `WorkBuddy/5.5.4 WorkBuddy/5.5.4 CLI/2.137.1`） | `internal/upstream/headers.go:19`、`:22`；接线 `internal/appserver/main.go` upstream 装配段 |
-| session-dead 连续阈值 3 才禁用 | `internal/pool/entry.go:530`（`sessionDeadThreshold`） |
-| `ReviveDisabled` 人工复活 | `internal/pool/state.go:62` |
-| disabled 账号透出 `disabled_reason` | `internal/pool/entry.go:92`（`DisabledReason` 字段） |
-| 硬冷却至次日 04:00 | `internal/pool/cooldown.go:464`（`CooldownUntilTomorrow4AM`） |
-| 软冷却退避封顶 2h | `internal/pool/entry.go:510`（`defaultSoftRateMax`） |
-| Top-5 候选短名单 | `internal/pool/pick.go:82` |
-| `activity_hours` 默认 `[10]` | `internal/appserver/config.go:69` |
-| 活跃自检回读 streak | `internal/scheduler/scheduler.go:559`（`checkActivityStreak`） |
-| streak 端点 `activity/growth/streak` | `internal/upstream/travel.go:139`（`GrowthStreak`） |
-| Redis 粘性镜像 7 天 TTL | `internal/redisstore/redisstore.go:21` |
-| 静态模型表含 `deepseek-v4-flash` 等 | `internal/upstream/model.json`（`deepseek-v4-flash` 条目） |
-| `/v1/responses` 协议适配层 | `internal/server/responses.go`（请求/响应翻译）、`internal/server/responses_stream.go`（SSE 事件翻译）、注册 `internal/server/handler.go` |
 
 ## 免责声明
 

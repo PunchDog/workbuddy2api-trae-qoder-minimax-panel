@@ -43,7 +43,7 @@
 | `src/styles/tokens.css` / `app.css` | 令牌唯一色值源（暗色默认，含 `--wb-series-N` 序列色与 `--wb-on-accent`）；布局/卡片样式 |
 | `embed.go` | `DistFS` / `IndexHTML()` / `Open(name)`；Go 侧唯一 embed 宿主 |
 | `dist/.gitkeep` | 干净 checkout 下保证 `go:embed` 可编译，**必须入库** |
-| `tests/*` / `src/**/*.test.ts` | Vitest 契约与结构守卫，不硬编码文件/用例数量；`stats.test.ts` 锁 `statsCharts` 数据透明口径，`models.test.ts` 锁 OpenCode realm 与 `opencode:` 前缀归一，`routing.test.ts` 锁用量页无分组卡/默认按模型/数据覆盖说明可见/J7 三图不回退及 9 导航接线；`credits.test.ts`（D15）、qrow/qdBucket 结构化视图与 formatRate/mdRawId 测试；`tasks.test.ts` 从 Go `autotask.go` 提取 `TaskCode` 集合双向守卫 D14 码表；`config.test.ts` 从 Go `config.go` 回读 JSON tag 双向守卫代理字段；`apiPaths.test.ts` 从 Go 源码提取路由白名单自动守卫端点漂移；`useTimeRange.test.ts` 只锁现役时间维度键；`CONTRACT_MAP.md` 记录 Go Test 对照（#11/#20 随 J7 关闭） |
+| `tests/*` / `src/**/*.test.ts` | Vitest 契约与结构守卫，不硬编码文件/用例数量；`stats.test.ts` 锁 `statsCharts` 数据透明口径，`models.test.ts` 锁 OpenCode realm 与 `opencode:` 前缀归一，`routing.test.ts` 锁用量页无分组卡/默认按模型/数据覆盖说明可见/J7 三图不回退及 9 导航接线；`credits.test.ts`（D15）、qrow/qdBucket 结构化视图与 formatRate/mdRawId 测试；`tasks.test.ts` 从 Go `autotask.go` 提取 `TaskCode` 集合双向守卫 D14 码表；`config.test.ts` 从 Go `config.go` 回读 JSON tag 双向守卫代理字段；`apiPaths.test.ts` 从 Go 源码提取路由白名单自动守卫端点漂移；`useTimeRange.test.ts` 只锁现役时间维度键 |
 
 ## 3. 关键约束
 
@@ -65,10 +65,10 @@
 - 依赖：npm 依赖见 `package.json`；Go 侧仅标准库（`embed`/`io/fs`）。
 - 构建入口：根 `Taskfile.yml` 的 `frontend:build` / `frontend:dev` / `frontend:typecheck`，或直接 `npm run ...`。
 
-## 7. 裁决检查项
+## 5. 裁决检查项
 
 - [ ] 改 Vite `base`/`build`？→ 同步 `internal/panel` 静态路由前缀与本索引
 - [ ] 产物出现内联脚本 / eval / new Function？→ 立即修 `vite.config.ts`，并跑 CSP 守卫
-- [ ] 新增/删除/重命名文件？→ 同步本索引与根 `agents.md`
+- [ ] 新增/删除/重命名文件？→ 同步本索引
 - [ ] 新增 API 调用？→ 确认路径在 Go 路由白名单内，跑 `apiPaths.test.ts`
 - [ ] 验证：`npm run build` + `npm run typecheck` + `npm test -- --run` + `GOOS=linux CGO_ENABLED=0 go build ./...` 全绿
